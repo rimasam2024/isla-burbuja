@@ -73,10 +73,10 @@ extern "C" fn changed(_: *mut c_void) {
             }
             let current = number(description, current_key);
             let maximum = number(description, maximum_key);
-            if let (Some(current), Some(maximum)) = (current, maximum) {
-                if maximum > 0 {
-                    percent = Some(current as f32 * 100.0 / maximum as f32);
-                }
+            if let (Some(current), Some(maximum)) = (current, maximum)
+                && maximum > 0
+            {
+                percent = Some(current as f32 * 100.0 / maximum as f32);
             }
             let charging_value = unsafe { CFDictionaryGetValue(description, charging_key.cast()) };
             charging = charging

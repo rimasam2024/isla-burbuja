@@ -83,18 +83,18 @@ extern "C" fn changed(_: AudioObjectId, _: u32, _: *const Address, _: *mut c_voi
             (&mut active as *mut u32).cast(),
         )
     };
-    if result == 0 {
-        if let Some(app) = APP.get() {
-            crate::ingest(
-                app,
-                IslandEvent::System {
-                    kind: SystemKind::Microphone,
-                    on: active != 0,
-                    value: None,
-                    label: None,
-                },
-            );
-        }
+    if result == 0
+        && let Some(app) = APP.get()
+    {
+        crate::ingest(
+            app,
+            IslandEvent::System {
+                kind: SystemKind::Microphone,
+                on: active != 0,
+                value: None,
+                label: None,
+            },
+        );
     }
     0
 }
