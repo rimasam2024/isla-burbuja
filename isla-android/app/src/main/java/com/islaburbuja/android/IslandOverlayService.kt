@@ -116,6 +116,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
                         onGesture = ::performGesture,
                         tabs = tabItems(),
                         onSelectTab = { updateSnapshot(engine.select(it, System.currentTimeMillis().toULong())) },
+                        onUtility = ::performUtility,
                         onStepTab = { next -> updateSnapshot(engine.input(if (next) UserInput.NEXT else UserInput.PREVIOUS, System.currentTimeMillis().toULong())) },
                     )
                 }
@@ -225,6 +226,16 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
             "open_launcher" -> UtilitiesActivity.open(this, UtilitiesActivity.TAB_LAUNCHER)
             "open_qr" -> UtilitiesActivity.open(this, UtilitiesActivity.TAB_QR)
             "scroll_to_top" -> scrollToTop()
+        }
+    }
+
+    /** Accesos fijos de la barra inferior de la isla. */
+    private fun performUtility(id: String) {
+        when (id) {
+            "torch" -> if (SystemControls.torchSupported(this)) SystemControls.setTorch(this, !SystemControls.isTorchOn())
+            "scan_qr" -> UtilitiesActivity.open(this, UtilitiesActivity.TAB_QR, scan = true)
+            "open_controls" -> UtilitiesActivity.open(this, UtilitiesActivity.TAB_CONTROLS)
+            "open_launcher" -> UtilitiesActivity.open(this, UtilitiesActivity.TAB_LAUNCHER)
         }
     }
 

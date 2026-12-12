@@ -286,7 +286,12 @@ fn get_levels() -> Levels {
         volume: platform::windows::volume::get(),
         brightness: platform::windows::brightness::get(),
     };
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    return Levels {
+        volume: platform::macos::controls::volume(),
+        brightness: platform::macos::controls::brightness(),
+    };
+    #[cfg(not(any(windows, target_os = "macos")))]
     Levels {
         volume: None,
         brightness: None,
@@ -302,7 +307,13 @@ fn set_level(kind: String, value: f32) -> Result<(), String> {
         "brightness" => platform::windows::brightness::set(value),
         _ => Err("Control desconocido".into()),
     };
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    return match kind.as_str() {
+        "volume" => platform::macos::controls::set_volume(value),
+        "brightness" => platform::macos::controls::set_brightness(value),
+        _ => Err("Control desconocido".into()),
+    };
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (kind, value);
         Err("Controles no disponibles en esta plataforma todavía".into())
@@ -359,6 +370,20 @@ pub(crate) fn show_panel(app: &tauri::AppHandle, id: &str, title: &str) {
         let _ = window.set_ignore_cursor_events(false);
         let _ = window.set_focus();
     }
+}
+
+/// Abre una utilidad (`controls`, `launcher`, `clipboard` o `settings`) desde sus botones de la isla.
+#[tauri::command]
+fn open_panel(id: String, app: tauri::AppHandle) -> Result<(), String> {
+    let title = match id.as_str() {
+        "controls" => "Controles",
+        "launcher" => "Lanzador",
+        "clipboard" => "Portapapeles",
+        "settings" => "Ajustes",
+        _ => return Err("Panel desconocido".into()),
+    };
+    show_panel(&app, &id, title);
+    Ok(())
 }
 
 /// Abre el selector de archivos del sistema para elegir un programa o script.
@@ -891,6 +916,7 @@ pub fn run() {
             import_config,
             pick_launch_file,
             set_panel_tall,
+            open_panel,
             launcher_list,
             launcher_add,
             launcher_remove,

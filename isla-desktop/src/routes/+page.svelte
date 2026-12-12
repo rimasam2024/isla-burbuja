@@ -176,6 +176,12 @@
     return () => { disposed = true; stops.forEach((stop) => stop()); themeStyle.remove(); };
   });
 
+  // Accesos fijos a las utilidades (también se abren con sus atajos de teclado).
+  const utilityButtons = [["controls", "🎚", "Controles"], ["launcher", "🚀", "Lanzador"], ["clipboard", "📋", "Portapapeles"], ["settings", "⚙", "Ajustes"]] as const;
+  function openPanel(event: Event, id: string) {
+    event.stopPropagation();
+    void invoke("open_panel", { id });
+  }
   let dir = $state(1);
   function selectTab(event: Event, id: string) {
     event.stopPropagation();
@@ -288,14 +294,19 @@
       {/if}
       </div>
       {/key}
-      {#if snapshot.tabs.length > 1}
-        <div class="tabs" role="tablist" aria-label="Fuentes activas">
+      <div class="tabs" role="tablist" aria-label="Fuentes activas">
+        {#if snapshot.tabs.length > 1}
           {#each snapshot.tabs as tab (tab.id)}
             <button type="button" role="tab" class="tab" class:on={tab.selected} aria-selected={tab.selected} onpointerdown={(e) => selectTab(e, tab.id)} onclick={(e) => e.stopPropagation()}>
               <span class="tab-icon" aria-hidden="true">{tabIcon(tab)}</span><span class="tab-label">{tab.label}</span>
             </button>
           {/each}
-        </div>
+        {/if}
+        {#each utilityButtons.filter(([id]) => !snapshot.tabs.some((t) => t.id === id)) as [id, glyph, label]}
+          <button type="button" class="tab util" title={label} aria-label={label} onpointerdown={(e) => openPanel(e, id)} onclick={(e) => e.stopPropagation()}><span class="tab-icon" aria-hidden="true">{glyph}</span></button>
+        {/each}
+      </div>
+      {#if snapshot.tabs.length > 1}
         <button type="button" class="arrow prev" aria-label="Fuente anterior" onpointerdown={(e) => step(e, "previous")} onclick={(e) => e.stopPropagation()}>‹</button>
         <button type="button" class="arrow next" aria-label="Fuente siguiente" onpointerdown={(e) => step(e, "next")} onclick={(e) => e.stopPropagation()}>›</button>
       {/if}
@@ -351,6 +362,7 @@
   .tabs { position: absolute; top: 6px; left: 50%; max-width: 392px; transform: translateX(-50%); display: flex; align-items: stretch; gap: 3px; padding: 3px; border-radius: 20px; background: var(--ib-color-surface-container-highest); }
   .tab { flex: 1 1 auto; min-width: 44px; max-width: 120px; height: 32px; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 12px; border: 0; border-radius: 16px; background: transparent; color: var(--ib-color-on-surface-variant); font-size: 12px; cursor: pointer; }
   .tab:hover { color: var(--ib-color-on-surface); background: color-mix(in srgb, var(--ib-color-primary) 14%, transparent); }
+  .tab.util { flex: 0 0 auto; min-width: 32px; max-width: 32px; padding: 0; }
   .tab.on { background: var(--ib-color-primary); color: var(--ib-color-on-primary); }
   .arrow { position: absolute; top: 96px; width: 30px; height: 56px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 15px; background: color-mix(in srgb, var(--ib-color-surface-container-highest) 80%, transparent); color: var(--ib-color-on-surface); font-size: 22px; line-height: 1; cursor: pointer; }
   .arrow.prev { left: 6px; } .arrow.next { right: 6px; }

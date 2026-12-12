@@ -57,6 +57,7 @@ fun IslandShape(
     tabs: List<TabItem> = emptyList(),
     onSelectTab: (String) -> Unit = {},
     onStepTab: (Boolean) -> Unit = {},
+    onUtility: (String) -> Unit = {},
     onInput: (UserInput) -> Unit = {},
 ) {
     val tokens = motionTokens(motion).spatialDefault
@@ -140,6 +141,7 @@ fun IslandShape(
                         }
                     }
                 }
+                UtilityBar(onUtility)
             }
         }
         return
@@ -306,9 +308,20 @@ private fun IslandControls(
 
 /** Tamaño de la ventana: desplegada necesita más sitio que la cápsula en reposo. */
 fun islandSizeDp(width: Float, height: Float, expanded: Boolean, tabs: Int = 0): Pair<Float, Float> =
-    if (expanded) maxOf(width, 300f) to maxOf(height, 100f) + (if (tabs > 1) TAB_BAR_HEIGHT_DP else 0f) else width to height
+    if (expanded) maxOf(width, 300f) to maxOf(height, 100f) + UTILITY_BAR_HEIGHT_DP + (if (tabs > 1) TAB_BAR_HEIGHT_DP else 0f) else width to height
 
 const val TAB_BAR_HEIGHT_DP = 34f
+const val UTILITY_BAR_HEIGHT_DP = 36f
+
+/** Accesos fijos de la isla desplegada: linterna, escáner QR, controles y lanzador. */
+@Composable
+private fun UtilityBar(onUtility: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+        listOf("torch" to "\uD83D\uDD26 Linterna", "scan_qr" to "\u25A3 QR", "open_controls" to "\uD83C\uDF9A Controles", "open_launcher" to "\uD83D\uDE80 Apps").forEach { (id, label) ->
+            Text(label, Modifier.clickable { onUtility(id) }.padding(horizontal = 8.dp, vertical = 6.dp), maxLines = 1, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
 
 /** Pestaña de una fuente activa (id del elemento, texto corto y símbolo). */
 data class TabItem(val id: String, val label: String, val glyph: String, val selected: Boolean)

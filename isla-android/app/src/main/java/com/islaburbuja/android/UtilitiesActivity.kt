@@ -53,7 +53,18 @@ class UtilitiesActivity : ComponentActivity() {
     private val contactsPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { recreate() }
 
     private fun launchScan() {
-        scanner.launch(ScanOptions().setPrompt("Apunta al código").setBeepEnabled(false).setOrientationLocked(false))
+        scanner.launch(
+            ScanOptions()
+                .setPrompt("Apunta al código")
+                .setBeepEnabled(false)
+                .setOrientationLocked(false)
+                .setCaptureActivity(PortraitCaptureActivity::class.java),
+        )
+    }
+
+    private fun startScan() {
+        if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) launchScan()
+        else cameraPermission.launch(android.Manifest.permission.CAMERA)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,10 +85,7 @@ class UtilitiesActivity : ComponentActivity() {
                             TAB_CONTROLS -> ControlsTab()
                             TAB_LAUNCHER -> LauncherTab()
                             else -> QrTab(
-                                onScan = {
-                                    if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) launchScan()
-                                    else cameraPermission.launch(android.Manifest.permission.CAMERA)
-                                },
+                                onScan = ::startScan,
                                 register = { onScanned = it },
                             )
                         }
@@ -85,6 +93,7 @@ class UtilitiesActivity : ComponentActivity() {
                 }
             }
         }
+        if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_SCAN, false)) startScan()
     }
 
     @Composable
@@ -183,9 +192,11 @@ class UtilitiesActivity : ComponentActivity() {
         const val TAB_LAUNCHER = 1
         const val TAB_QR = 2
         private const val EXTRA_TAB = "tab"
+        private const val EXTRA_SCAN = "scan"
 
-        fun open(context: Context, tab: Int) {
-            context.startActivity(Intent(context, UtilitiesActivity::class.java).putExtra(EXTRA_TAB, tab).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        /** Abre las utilidades; con `scan` lanza el escáner de códigos nada más abrirse. */
+        fun open(context: Context, tab: Int, scan: Boolean = false) {
+            context.startActivity(Intent(context, UtilitiesActivity::class.java).putExtra(EXTRA_TAB, tab).putExtra(EXTRA_SCAN, scan).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
 }

@@ -1,6 +1,7 @@
 //! Fuentes nativas de macOS, registradas en un bucle de eventos dedicado.
 
 mod battery;
+pub mod controls;
 mod media;
 mod microphone;
 mod runloop;
