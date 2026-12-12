@@ -96,6 +96,8 @@ class IslandNotificationListener : NotificationListenerService() {
             emit("call", "id" to sbn.key, "title" to title, "state" to if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) "ACTIVE" else "RINGING")
             return
         }
+        // Las notificaciones de reproductores (Spotify, YouTube…) ya llegan como sesión multimedia.
+        if (extras.containsKey(Notification.EXTRA_MEDIA_SESSION) || n.category == Notification.CATEGORY_TRANSPORT) return
         val progress = extras.getInt(Notification.EXTRA_PROGRESS, -1)
         if (progress >= 0) {
             val max = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
@@ -126,9 +128,18 @@ class IslandNotificationListener : NotificationListenerService() {
     }
 
     private fun emitMedia(controller: MediaController) {
-        val metadata = controller.metadata ?: return
         val state = controller.playbackState
-        emit("media", "app" to controller.packageName, "title" to metadata.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty(), "artist" to metadata.getString(MediaMetadata.METADATA_KEY_ARTIST), "playing" to (state?.state == PlaybackState.STATE_PLAYING), "position" to (state?.position ?: 0L), "duration" to (metadata.getLong(MediaMetadata.METADATA_KEY_DURATION)))
+        // Una sesión parada o sin estado no debe competir con la que suena.
+        if (state == null || state.state == PlaybackState.STATE_NONE || state.state == PlaybackState.STATE_STOPPED) {
+            emit("dismiss", "id" to "media:${controller.packageName}")
+            return
+        }
+        val metadata = controller.metadata ?: return
+        fun text(vararg keys: String) = keys.firstNotNullOfOrNull { key -> metadata.getString(key)?.takeIf { it.isNotBlank() } }
+        val title = text(MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_DISPLAY_TITLE, MediaMetadata.METADATA_KEY_ALBUM).orEmpty()
+        val artist = text(MediaMetadata.METADATA_KEY_ARTIST, MediaMetadata.METADATA_KEY_ALBUM_ARTIST, MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, MediaMetadata.METADATA_KEY_AUTHOR)
+        if (title.isEmpty()) return
+        emit("media", "app" to controller.packageName, "title" to title, "artist" to artist, "playing" to (state?.state == PlaybackState.STATE_PLAYING), "position" to (state?.position ?: 0L), "duration" to (metadata.getLong(MediaMetadata.METADATA_KEY_DURATION)))
     }
 
     /** Controles disponibles para enlazar desde la interfaz multimedia. */

@@ -120,9 +120,13 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
         }
         layout = WindowManager.LayoutParams(
             1, 1, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL }
+        composeView.setOnTouchListener { _, event ->
+            if (event.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE) collapseFromOutside()
+            false
+        }
         ContextCompat.registerReceiver(this, receiver, IntentFilter().apply {
             addAction(ConfigStore.ACTION_CONFIG_CHANGED)
             addAction(ACTION_DEMO)
@@ -186,7 +190,8 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
         val now = System.currentTimeMillis().toULong()
         val media = snapshot?.current?.event as? IslandEvent.Media
         when (action) {
-            "expand" -> updateSnapshot(engine.input(UserInput.TAP, now))
+            // Replegada se despliega; desplegada abre la aplicación de la que viene la tarjeta.
+            "expand" -> if (snapshot?.mode == IslandMode.EXPANDED) openOrigin() else updateSnapshot(engine.input(UserInput.TAP, now))
             "dismiss" -> updateSnapshot(engine.input(UserInput.DISMISS, now))
             "media_play_pause" -> media?.let { IslandNotificationListener.mediaControl(it.app, "play_pause") }
             "media_next" -> media?.let { IslandNotificationListener.mediaControl(it.app, "next") }
@@ -196,6 +201,22 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
             "open_qr" -> UtilitiesActivity.open(this, UtilitiesActivity.TAB_QR)
             "scroll_to_top" -> scrollToTop()
         }
+    }
+
+    /** Abre la aplicación que originó la tarjeta actual (reproductor o notificación). */
+    private fun openOrigin() {
+        val pkg = when (val event = snapshot?.current?.event) {
+            is IslandEvent.Media -> event.app
+            is IslandEvent.Notification -> event.app
+            is IslandEvent.Call -> getSystemService(android.telecom.TelecomManager::class.java)?.defaultDialerPackage
+            else -> null
+        } ?: return
+        packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    /** Un toque o deslizamiento fuera de la isla desplegada la repliega. */
+    private fun collapseFromOutside() {
+        if (snapshot?.mode == IslandMode.EXPANDED) updateSnapshot(engine.input(UserInput.COLLAPSE, System.currentTimeMillis().toULong()))
     }
 
     /** Sube la primera lista desplazable de la ventana activa hasta el principio. */

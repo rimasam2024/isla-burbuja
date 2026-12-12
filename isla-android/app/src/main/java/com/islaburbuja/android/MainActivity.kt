@@ -217,7 +217,7 @@ private fun ThemeMode.label() = when (this) {
 /** Acciones asignables a un gesto: identificador del núcleo y su nombre en la interfaz. */
 val GESTURE_ACTIONS = listOf(
     "none" to "Nada",
-    "expand" to "Desplegar",
+    "expand" to "Desplegar / abrir la app",
     "dismiss" to "Descartar",
     "open_controls" to "Abrir controles",
     "open_launcher" to "Abrir lanzador",
