@@ -250,6 +250,10 @@ fn publish_session(app: &tauri::AppHandle, session: &Session, with_artwork: bool
                     entry.2
                 };
                 if expected.abs_diff(position_ms) < 1_500 {
+                    // La carátula puede llegar después del título: se reintenta.
+                    if with_artwork {
+                        sync_artwork(app, &props, &app_name, &title, artist.as_deref());
+                    }
                     return Some(app_name);
                 }
             }
@@ -270,26 +274,42 @@ fn publish_session(app: &tauri::AppHandle, session: &Session, with_artwork: bool
         },
     );
     if with_artwork {
-        let key = format!("{title}\u{1f}{}", artist.unwrap_or_default());
-        let unchanged = LAST_ART
-            .lock()
-            .is_ok_and(|v| v.iter().any(|(a, k)| *a == app_name && *k == key));
-        if !unchanged {
-            let art = props.Thumbnail().ok().and_then(|t| read_artwork(&t));
-            if let Ok(mut v) = LAST_ART.lock() {
-                v.retain(|(a, _)| *a != app_name);
-                v.push((app_name.clone(), key));
-            }
-            let _ = app.emit(
-                "island://artwork",
-                Artwork {
-                    app: app_name.clone(),
-                    art,
-                },
-            );
-        }
+        sync_artwork(app, &props, &app_name, &title, artist.as_deref());
     }
     Some(app_name)
+}
+
+/// Envía la carátula si cambió el tema o si aún no se había podido leer.
+fn sync_artwork(
+    app: &tauri::AppHandle,
+    props: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties,
+    app_name: &str,
+    title: &str,
+    artist: Option<&str>,
+) {
+    let key = format!("{title}\u{1f}{}", artist.unwrap_or_default());
+    let known = LAST_ART
+        .lock()
+        .is_ok_and(|v| v.iter().any(|(a, k)| a == app_name && *k == key));
+    if known {
+        return;
+    }
+    let art = props.Thumbnail().ok().and_then(|t| read_artwork(&t));
+    // Sin imagen todavía: se limpia la anterior pero no se recuerda la clave,
+    // así el siguiente evento de SMTC vuelve a intentarlo.
+    if let Ok(mut v) = LAST_ART.lock() {
+        v.retain(|(a, _)| a != app_name);
+        if art.is_some() {
+            v.push((app_name.to_owned(), key));
+        }
+    }
+    let _ = app.emit(
+        "island://artwork",
+        Artwork {
+            app: app_name.to_owned(),
+            art,
+        },
+    );
 }
 
 fn elapsed_since_ms(updated_filetime: i64) -> u64 {
@@ -323,14 +343,35 @@ fn read_artwork(reference: &IRandomAccessStreamReference) -> Option<String> {
 
 /// `Spotify.exe` → `Spotify`; `Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic` → `ZuneMusic`.
 pub(crate) fn pretty_app(id: &str) -> String {
-    let tail = id.rsplit('!').next().unwrap_or(id);
-    let tail = tail.strip_suffix(".exe").unwrap_or(tail);
-    let tail = tail.rsplit('.').next().unwrap_or(tail);
-    if tail.is_empty() {
-        "Multimedia".into()
-    } else {
-        tail.to_owned()
+    let lower = id.to_lowercase();
+    for (needle, name) in [
+        ("spotify", "Spotify"),
+        ("opera", "Opera"),
+        ("msedge", "Edge"),
+        ("edge", "Edge"),
+        ("chrome", "Chrome"),
+        ("firefox", "Firefox"),
+        ("brave", "Brave"),
+        ("vivaldi", "Vivaldi"),
+        ("vlc", "VLC"),
+    ] {
+        if lower.contains(needle) {
+            return name.to_owned();
+        }
     }
+    // Identificadores de paquete: se descartan los tramos que parecen un hash o un número.
+    let usable = |t: &&str| {
+        let t = t.trim_end_matches("_8wekyb3d8bbwe");
+        !t.is_empty()
+            && t.len() <= 24
+            && t.chars().any(|c| c.is_alphabetic())
+            && !t.chars().all(|c| c.is_ascii_hexdigit() || c.is_ascii_digit())
+    };
+    let tail = id.strip_suffix(".exe").unwrap_or(id);
+    tail.split(['!', '.', '_'])
+        .rev()
+        .find(usable)
+        .map_or_else(|| "Multimedia".to_owned(), str::to_owned)
 }
 
 /// Acciones de transporte desde la isla. `seek_ms` solo se usa con `seek`.
@@ -370,5 +411,7 @@ mod tests {
             "ZuneMusic"
         );
         assert_eq!(pretty_app(""), "Multimedia");
+        assert_eq!(pretty_app("OperaSoftware.OperaStable.4A7F90"), "Opera");
+        assert_eq!(pretty_app("Microsoft.ZuneVideo_8wekyb3d8bbwe!Microsoft.ZuneVideo"), "ZuneVideo");
     }
 }

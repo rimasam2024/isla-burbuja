@@ -157,7 +157,8 @@ impl Engine {
             }
             UserInput::LongPress if has_item => self.set_mode(IslandMode::Expanded, now_ms),
             UserInput::Next | UserInput::Previous if self.items.len() > 1 => {
-                let order = self.ordered_ids();
+                // Mismo orden que las pestañas (orden de llegada).
+                let order: Vec<String> = self.items.iter().map(|i| i.id.clone()).collect();
                 let at = self
                     .current_id
                     .as_ref()
@@ -272,13 +273,6 @@ impl Engine {
         } else {
             item.slot
         }
-    }
-
-    /// Ids de las tarjetas activas, de la más prioritaria a la menos.
-    fn ordered_ids(&self) -> Vec<String> {
-        let mut items: Vec<&DisplayItem> = self.items.iter().collect();
-        items.sort_by_key(|i| std::cmp::Reverse((Self::rank_slot(i), i.priority, i.updated_ms)));
-        items.into_iter().map(|i| i.id.clone()).collect()
     }
 
     fn best(&self) -> Option<&DisplayItem> {

@@ -81,6 +81,10 @@
     event.stopPropagation();
     void invoke<Snapshot>("island_select", { id }).then((value) => snapshot = value);
   }
+  function step(event: Event, input: "next" | "previous") {
+    event.stopPropagation();
+    void invoke<Snapshot>("island_input", { input }).then((value) => snapshot = value);
+  }
   function tabIcon(tab: Tab) {
     const name = tab.label.toLocaleLowerCase("es");
     if (tab.slot === "media") return "♫";
@@ -131,11 +135,13 @@
       {/if}
       {#if snapshot.tabs.length > 1}
         <div class="tabs" role="tablist" aria-label="Fuentes activas">
+          <button type="button" class="arrow" aria-label="Fuente anterior" onclick={(e) => step(e, "previous")}>‹</button>
           {#each snapshot.tabs as tab (tab.id)}
             <button type="button" role="tab" class="tab" class:on={tab.selected} aria-selected={tab.selected} onclick={(e) => selectTab(e, tab.id)}>
               <span aria-hidden="true">{tabIcon(tab)}</span><span class="tab-label">{tab.label}</span>
             </button>
           {/each}
+          <button type="button" class="arrow" aria-label="Fuente siguiente" onclick={(e) => step(e, "next")}>›</button>
         </div>
       {/if}
     </section>
@@ -149,7 +155,7 @@
   .island { position: relative; width: 420px; height: 200px; margin: 0 auto; display: flex; justify-content: center; align-items: flex-start; contain: layout paint; }
   .capsule { position: absolute; z-index: 2; top: 0; width: 180px; height: 36px; border-radius: 0 0 20px 20px; background: var(--ib-color-surface-container-highest); transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
   .capsule span { display: block; width: 32px; height: 4px; margin: 8px auto; border-radius: 10px; background: var(--ib-color-primary); }
-  .card { position: absolute; top: 0; left: 10px; width: 400px; height: 180px; display: flex; align-items: center; gap: 18px; padding: 48px 32px 18px; background: var(--ib-color-surface-container); border: 1px solid var(--ib-color-outline-variant); border-radius: 0 0 28px 28px; box-shadow: 0 16px 38px color-mix(in srgb, var(--ib-color-shadow) 30%, transparent); opacity: 0; transform: translateY(-12px) scale(.96); transform-origin: top center; transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
+  .card { position: absolute; top: 0; left: 10px; width: 400px; height: 180px; display: flex; align-items: center; gap: 18px; padding: 52px 24px 16px; background: var(--ib-color-surface-container); border: 1px solid var(--ib-color-outline-variant); border-radius: 0 0 28px 28px; box-shadow: 0 16px 38px color-mix(in srgb, var(--ib-color-shadow) 30%, transparent); opacity: 0; transform: translateY(-12px) scale(.96); transform-origin: top center; transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
   .expanded .card { opacity: 1; transform: translateY(0) scale(1); }
   .expanded .capsule { opacity: 0; transform: translateY(-8px); }
   .compact .capsule, .mini .capsule { opacity: 0; transform: translateY(-8px); }
@@ -174,10 +180,12 @@
   .transport button:hover { background: var(--ib-color-surface-container-highest); }
   .transport .main { background: var(--ib-color-primary); color: var(--ib-color-on-primary); }
   .time { min-width: 34px; color: var(--ib-color-on-surface-variant); font-size: 11px; font-variant-numeric: tabular-nums; }
-  .tabs { position: absolute; top: 8px; left: 50%; max-width: 380px; transform: translateX(-50%); display: flex; gap: 4px; padding: 3px; border-radius: 16px; background: var(--ib-color-surface-container-highest); }
-  .tab { display: flex; align-items: center; gap: 5px; max-width: 110px; height: 24px; padding: 0 10px; border: 0; border-radius: 13px; background: transparent; color: var(--ib-color-on-surface-variant); font-size: 11px; cursor: pointer; }
-  .tab:hover { color: var(--ib-color-on-surface); }
+  .tabs { position: absolute; top: 6px; left: 50%; max-width: 392px; transform: translateX(-50%); display: flex; align-items: stretch; gap: 3px; padding: 3px; border-radius: 20px; background: var(--ib-color-surface-container-highest); }
+  .tab { flex: 1 1 auto; min-width: 44px; max-width: 120px; height: 32px; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 12px; border: 0; border-radius: 16px; background: transparent; color: var(--ib-color-on-surface-variant); font-size: 12px; cursor: pointer; }
+  .tab:hover { color: var(--ib-color-on-surface); background: color-mix(in srgb, var(--ib-color-primary) 14%, transparent); }
   .tab.on { background: var(--ib-color-primary); color: var(--ib-color-on-primary); }
+  .arrow { flex: 0 0 auto; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 16px; background: transparent; color: var(--ib-color-on-surface); font-size: 20px; line-height: 1; cursor: pointer; }
+  .arrow:hover { background: color-mix(in srgb, var(--ib-color-primary) 22%, transparent); }
   .tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; } }
 </style>
