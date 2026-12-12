@@ -13,7 +13,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - Escritorio: punto único `ingest()` para las fuentes nativas y comandos `media_control`, `island_select` y `get_artworks`. La ventana de la isla pasa de 160 a 200 px de alto. Desplegada, un clic fuera de los botones ya no la contrae (solo al sacar el ratón).
 - Correcciones: el área de hover se calculaba antes de crear el estado del hook y quedaba a cero; la cápsula invisible tapaba las pestañas centrales; WinRT se inicializa en los hilos de trabajo; aritmética saturada y limpieza de listeners de Svelte.
 - Revisión: Gemini no respondió (503) y la hizo Codex en modo solo lectura; los hallazgos verificados se aplicaron.
-- Sin hacer: Android, macOS y notificaciones de Windows (requieren identidad de paquete MSIX).
+- Escritorio (Windows): notificaciones con `UserNotificationListener` (exige identidad de paquete: manifiesto *sparse*, script `register-sparse.ps1` y guía en `docs/notificaciones-windows.md`). Si no hay identidad o se deniega el acceso, no hace nada.
+- Escritorio (macOS): batería (IOPowerSources), USB (IOKit), micrófono (CoreAudio) y multimedia por adaptador de Music y Spotify, todo sin sondeo. Escrito sin Mac: solo se comprobaron tipos y sintaxis.
+- Android: `NotificationListenerService` (multimedia, notificaciones, llamadas y progreso de descargas) y receptor de eventos del sistema sin sondeo. Compila con `assembleDebug`.
+- Sin hacer: controles de reproducción y respuesta rápida (`RemoteInput`) conectados a la interfaz de Android, y tests de Android.
+- Sin verificar en ejecución: Android, macOS (ni siquiera `cargo check` completo) y el registro del paquete de notificaciones de Windows.
 - Verificado en ejecución (por el propietario): Spotify y Opera (detección, carátula, pestañas, animación y controles) y la pestaña de micrófono. VLC 3 no aparece: no publica en SMTC, solo VLC 4.
 - Sin verificar en ejecución: tarjeta de auriculares en menos de 1 s, USB, cámara, batería y descargas (el progreso queda en 0 %: el navegador no expone el tamaño total).
 
