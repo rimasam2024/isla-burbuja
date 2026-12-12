@@ -15,7 +15,7 @@
         "label": "island",
         "title": "Isla Burbuja",
         "width": 420,
-        "height": 160,
+        "height": 200,
         "decorations": false,
         "transparent": true,
         "alwaysOnTop": true,

@@ -223,6 +223,18 @@ fn push_demo_event(
     Ok(publish(state.inner(), snapshot))
 }
 
+/// Controles de transporte multimedia (`play_pause`, `next`, `previous`, `seek`).
+#[tauri::command]
+fn media_control(action: String, position_ms: Option<u64>) -> Result<(), String> {
+    #[cfg(windows)]
+    return platform::windows::media::control(&action, position_ms);
+    #[cfg(not(windows))]
+    {
+        let _ = (action, position_ms);
+        Err("Multimedia no disponible en esta plataforma todavía".into())
+    }
+}
+
 #[tauri::command]
 fn get_config(state: tauri::State<'_, Arc<AppState>>) -> Result<IslandConfig, String> {
     state
@@ -455,6 +467,7 @@ pub fn run() {
             island_input,
             push_demo_event,
             get_snapshot,
+            media_control,
             get_config,
             set_config,
             get_theme,

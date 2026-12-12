@@ -3,7 +3,7 @@
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
 
-  type Snapshot = { mode: "idle" | "mini" | "compact" | "expanded"; current: { event: Record<string, unknown> } | null; queued: number };
+  type Snapshot = { mode: "idle" | "mini" | "compact" | "expanded"; current: { updated_ms: number; event: Record<string, unknown> } | null; queued: number };
   let snapshot = $state<Snapshot>({ mode: "idle", current: null, queued: 0 });
   let themeStyle: HTMLStyleElement;
   let icon = $derived(String(snapshot.current?.event.type ?? "media"));
@@ -11,16 +11,52 @@
   let title = $derived(String(snapshot.current?.event.title ?? snapshot.current?.event.label ?? snapshot.current?.event.caller ?? card.title ?? (icon === "system" ? "Aviso del sistema" : "Isla Burbuja")));
   let subtitle = $derived(String(snapshot.current?.event.artist ?? snapshot.current?.event.body ?? snapshot.current?.event.app ?? card.subtitle ?? card.provider ?? ""));
   let progress = $derived(Number(snapshot.current?.event.fraction ?? 0));
+  let artwork = $state<string | null>(null);
+  let now = $state(Date.now());
+  let media = $derived(snapshot.current?.event.type === "media" ? snapshot.current.event : null);
+  let playing = $derived(Boolean(media?.playing));
+  let duration = $derived(Number(media?.duration_ms ?? 0));
+  let position = $derived.by(() => {
+    if (!media) return 0;
+    const base = Number(media.position_ms ?? 0) + (playing ? now - (snapshot.current?.updated_ms ?? now) : 0);
+    return Math.max(0, duration > 0 ? Math.min(base, duration) : base);
+  });
+  let mediaFraction = $derived(duration > 0 ? position / duration : 0);
+
+  // El reloj solo corre mientras se ve la tarjeta de un reproductor sonando.
+  $effect(() => {
+    if (!(playing && snapshot.mode === "expanded")) return;
+    now = Date.now();
+    const timer = setInterval(() => now = Date.now(), 250);
+    return () => clearInterval(timer);
+  });
+
+  function clock(ms: number) {
+    const total = Math.floor(ms / 1000);
+    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+  }
+  function control(event: Event, action: string, positionMs?: number) {
+    event.stopPropagation();
+    void invoke("media_control", { action, positionMs });
+  }
+  function seek(event: MouseEvent) {
+    event.stopPropagation();
+    if (duration <= 0) return;
+    const bar = event.currentTarget as HTMLElement;
+    const rect = bar.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    void invoke("media_control", { action: "seek", positionMs: Math.round(ratio * duration) });
+  }
 
   onMount(() => {
     themeStyle = document.createElement("style");
     document.head.append(themeStyle);
     const stops: Array<() => void> = [];
     listen<Snapshot>("island://snapshot", (event) => snapshot = event.payload).then((stop) => stops.push(stop));
+    listen<string | null>("island://artwork", (event) => artwork = event.payload).then((stop) => stops.push(stop));
     listen<string>("island://theme", (event) => themeStyle.textContent = event.payload).then((stop) => stops.push(stop));
     invoke<string>("get_theme").then((value) => themeStyle.textContent = value);
     invoke<Snapshot>("get_snapshot").then((value) => snapshot = value);
-    invoke("push_demo_event", { kind: "media" }).then((value) => snapshot = value as Snapshot);
     return () => { stops.forEach((stop) => stop()); themeStyle.remove(); };
   });
 
@@ -36,11 +72,29 @@
     <div class="compact-content"><span class="icon">{icon === "media" ? "♫" : icon === "call" ? "☎" : "●"}</span><span>{title}</span></div>
   {/if}
   {#if snapshot.current && snapshot.mode === "expanded"}
-    <section class="card">
-      <div class="icon large">{icon === "media" ? "♫" : icon === "call" ? "☎" : icon === "notification" ? "●" : "↗"}</div>
-      <div class="content"><p class="eyebrow">{icon === "media" ? "REPRODUCIENDO" : icon === "call" ? "LLAMADA" : icon === "notification" ? "NOTIFICACIÓN" : icon === "system" ? "SISTEMA" : icon === "provider" ? String(card.provider ?? "PROVEEDOR").toLocaleUpperCase("es") : "EN CURSO"}</p><h1>{title}</h1><p class="subtitle">{subtitle}</p>
+    <section class="card" class:media={media !== null}>
+      {#if media}
+        <div class="art">{#if artwork}<img src={artwork} alt="" />{:else}♫{/if}</div>
+        <div class="content">
+          <p class="eyebrow">{String(media.app ?? "REPRODUCIENDO").toLocaleUpperCase("es")}</p>
+          <h1>{title}</h1><p class="subtitle">{subtitle}</p>
+          <div class="seek" role="slider" tabindex="-1" aria-label="Posición" aria-valuemin="0" aria-valuemax={duration} aria-valuenow={position} onclick={seek} onkeydown={() => {}}>
+            <span style={`transform: scaleX(${mediaFraction})`}></span>
+          </div>
+          <div class="transport">
+            <span class="time">{clock(position)}</span>
+            <button type="button" aria-label="Anterior" onclick={(e) => control(e, "previous")}>⏮</button>
+            <button type="button" class="main" aria-label={playing ? "Pausar" : "Reproducir"} onclick={(e) => control(e, "play_pause")}>{playing ? "⏸" : "▶"}</button>
+            <button type="button" aria-label="Siguiente" onclick={(e) => control(e, "next")}>⏭</button>
+            <span class="time">{duration > 0 ? clock(duration) : "--:--"}</span>
+          </div>
+        </div>
+      {:else}
+      <div class="icon large">{icon === "call" ? "☎" : icon === "notification" ? "●" : "↗"}</div>
+      <div class="content"><p class="eyebrow">{icon === "call" ? "LLAMADA" : icon === "notification" ? "NOTIFICACIÓN" : icon === "system" ? "SISTEMA" : icon === "provider" ? String(card.provider ?? "PROVEEDOR").toLocaleUpperCase("es") : "EN CURSO"}</p><h1>{title}</h1><p class="subtitle">{subtitle}</p>
         {#if icon === "progress" || card.progress !== undefined}<div class="progress"><span style={`transform: scaleX(${Math.max(0, Math.min(1, Number(card.progress ?? progress)))})`}></span></div>{/if}
       </div>
+      {/if}
       {#if snapshot.queued > 0}<span class="queued">+{snapshot.queued}</span>{/if}
     </section>
   {/if}
@@ -48,12 +102,12 @@
 
 <style>
   :global(*) { box-sizing: border-box; }
-  :global(html, body) { width: 420px; height: 160px; margin: 0; overflow: hidden; background: transparent !important; color: var(--ib-color-on-surface); font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
+  :global(html, body) { width: 420px; height: 200px; margin: 0; overflow: hidden; background: transparent !important; color: var(--ib-color-on-surface); font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
   :global(body) { user-select: none; }
-  .island { position: relative; width: 420px; height: 160px; margin: 0 auto; display: flex; justify-content: center; align-items: flex-start; contain: layout paint; }
+  .island { position: relative; width: 420px; height: 200px; margin: 0 auto; display: flex; justify-content: center; align-items: flex-start; contain: layout paint; }
   .capsule { position: absolute; z-index: 2; top: 0; width: 180px; height: 36px; border-radius: 0 0 20px 20px; background: var(--ib-color-surface-container-highest); transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
   .capsule span { display: block; width: 32px; height: 4px; margin: 8px auto; border-radius: 10px; background: var(--ib-color-primary); }
-  .card { position: absolute; top: 0; left: 10px; width: 400px; height: 140px; display: flex; align-items: center; gap: 18px; padding: 48px 24px 18px; background: var(--ib-color-surface-container); border: 1px solid var(--ib-color-outline-variant); border-radius: 0 0 28px 28px; box-shadow: 0 16px 38px color-mix(in srgb, var(--ib-color-shadow) 30%, transparent); opacity: 0; transform: translateY(-12px) scale(.96); transform-origin: top center; transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
+  .card { position: absolute; top: 0; left: 10px; width: 400px; height: 180px; display: flex; align-items: center; gap: 18px; padding: 48px 24px 18px; background: var(--ib-color-surface-container); border: 1px solid var(--ib-color-outline-variant); border-radius: 0 0 28px 28px; box-shadow: 0 16px 38px color-mix(in srgb, var(--ib-color-shadow) 30%, transparent); opacity: 0; transform: translateY(-12px) scale(.96); transform-origin: top center; transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
   .expanded .card { opacity: 1; transform: translateY(0) scale(1); }
   .expanded .capsule { opacity: 0; transform: translateY(-8px); }
   .compact .capsule, .mini .capsule { opacity: 0; transform: translateY(-8px); }
@@ -68,6 +122,16 @@
   .subtitle { margin: 4px 0 0; color: var(--ib-color-on-surface-variant); font-size: 13px; }
   .progress { height: 4px; margin-top: 10px; overflow: hidden; border-radius: 4px; background: var(--ib-color-surface-container-highest); }
   .progress span { display: block; width: 100%; height: 100%; transform-origin: left center; background: var(--ib-color-primary); }
+  .art { width: 72px; height: 72px; flex: 0 0 auto; display: grid; place-items: center; overflow: hidden; font-size: 30px; border-radius: 16px; color: var(--ib-color-on-primary-container); background: var(--ib-color-primary-container); }
+  .art img { width: 100%; height: 100%; object-fit: cover; }
+  .media .subtitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .seek { height: 14px; margin-top: 6px; padding: 5px 0; box-sizing: border-box; border-radius: 4px; background: var(--ib-color-surface-container-highest); background-clip: content-box; cursor: pointer; overflow: hidden; }
+  .seek span { display: block; width: 100%; height: 4px; border-radius: 4px; transform-origin: left center; background: var(--ib-color-primary); }
+  .transport { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .transport button { width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--ib-color-on-surface); font-size: 14px; cursor: pointer; }
+  .transport button:hover { background: var(--ib-color-surface-container-highest); }
+  .transport .main { background: var(--ib-color-primary); color: var(--ib-color-on-primary); }
+  .time { min-width: 34px; color: var(--ib-color-on-surface-variant); font-size: 11px; font-variant-numeric: tabular-nums; }
   .queued { color: var(--ib-color-on-surface-variant); }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; } }
 </style>

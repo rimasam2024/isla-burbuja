@@ -1,2 +1,285 @@
-//! SMTC (pendiente).
-pub fn start(_app: tauri::AppHandle) {}
+//! Multimedia del sistema mediante SMTC (`GlobalSystemMediaTransportControls`).
+//!
+//! Basado en eventos: se registran manejadores en el gestor y en la sesión
+//! actual; ningún hilo hace sondeo. Spotify, el navegador y VLC publican su
+//! estado en SMTC, así que una sola integración los cubre.
+
+use std::sync::Mutex;
+
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use isla_core::IslandEvent;
+use tauri::Emitter;
+use windows::{
+    Foundation::{TimeSpan, TypedEventHandler},
+    Media::Control::{
+        GlobalSystemMediaTransportControlsSession as Session,
+        GlobalSystemMediaTransportControlsSessionManager as Manager,
+        GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
+    },
+    Storage::Streams::{DataReader, IRandomAccessStreamReference},
+    Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize},
+};
+
+/// Diferencia entre la época de Windows (1601) y la de Unix, en unidades de 100 ns.
+const FILETIME_UNIX_OFFSET: i64 = 116_444_736_000_000_000;
+/// Tope de carátula (bytes): evita enviar imágenes enormes a la interfaz.
+const MAX_ARTWORK_BYTES: u32 = 2 * 1024 * 1024;
+
+struct Active {
+    session: Session,
+    tokens: [i64; 3],
+}
+
+static ACTIVE: Mutex<Option<Active>> = Mutex::new(None);
+/// Id (aplicación) del último evento enviado, para retirarlo si la sesión desaparece.
+static LAST_APP: Mutex<Option<String>> = Mutex::new(None);
+/// Clave de la última carátula enviada (evita recargarla en cada cambio de posición).
+static LAST_ART_KEY: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn start(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        if unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.is_err() {
+            return;
+        }
+        let Ok(manager) = Manager::RequestAsync().and_then(|op| op.join()) else {
+            return;
+        };
+        attach(&app, &manager);
+        let for_manager = app.clone();
+        let handler = TypedEventHandler::new(move |sender: windows::core::Ref<Manager>, _| {
+            if let Some(manager) = sender.as_ref() {
+                attach(&for_manager, manager);
+            }
+            Ok(())
+        });
+        if manager.CurrentSessionChanged(&handler).is_err() {
+            return;
+        }
+        // El gestor debe seguir vivo mientras la aplicación esté abierta.
+        loop {
+            std::thread::park();
+        }
+    });
+}
+
+/// Se engancha a la sesión actual del gestor (o limpia la tarjeta si no hay).
+fn attach(app: &tauri::AppHandle, manager: &Manager) {
+    detach();
+    let Ok(session) = manager.GetCurrentSession() else {
+        retire(app);
+        return;
+    };
+    let register = |kind: u8| -> Option<i64> {
+        let app = app.clone();
+        match kind {
+            0 => session
+                .MediaPropertiesChanged(&TypedEventHandler::new(move |_, _| {
+                    refresh(&app, true);
+                    Ok(())
+                }))
+                .ok(),
+            1 => session
+                .PlaybackInfoChanged(&TypedEventHandler::new(move |_, _| {
+                    refresh(&app, false);
+                    Ok(())
+                }))
+                .ok(),
+            _ => session
+                .TimelinePropertiesChanged(&TypedEventHandler::new(move |_, _| {
+                    refresh(&app, false);
+                    Ok(())
+                }))
+                .ok(),
+        }
+    };
+    let (Some(a), Some(b), Some(c)) = (register(0), register(1), register(2)) else {
+        return;
+    };
+    if let Ok(mut active) = ACTIVE.lock() {
+        *active = Some(Active {
+            session,
+            tokens: [a, b, c],
+        });
+    }
+    refresh(app, true);
+}
+
+fn detach() {
+    let Ok(mut active) = ACTIVE.lock() else {
+        return;
+    };
+    if let Some(old) = active.take() {
+        let _ = old.session.RemoveMediaPropertiesChanged(old.tokens[0]);
+        let _ = old.session.RemovePlaybackInfoChanged(old.tokens[1]);
+        let _ = old.session.RemoveTimelinePropertiesChanged(old.tokens[2]);
+    }
+}
+
+fn retire(app: &tauri::AppHandle) {
+    if let Some(id) = LAST_APP.lock().ok().and_then(|mut l| l.take()) {
+        crate::ingest(app, IslandEvent::Dismiss { id });
+    }
+    if let Ok(mut key) = LAST_ART_KEY.lock() {
+        *key = None;
+    }
+    let _ = app.emit("island://artwork", Option::<String>::None);
+}
+
+fn current_session() -> Option<Session> {
+    ACTIVE
+        .lock()
+        .ok()
+        .and_then(|a| a.as_ref().map(|a| a.session.clone()))
+}
+
+fn ticks_to_ms(span: TimeSpan) -> u64 {
+    (span.duration.max(0) / 10_000) as u64
+}
+
+/// Lee la sesión actual, emite el evento `Media` y, si cambió, la carátula.
+fn refresh(app: &tauri::AppHandle, with_artwork: bool) {
+    let Some(session) = current_session() else {
+        return;
+    };
+    let Ok(props) = session.TryGetMediaPropertiesAsync().and_then(|op| op.join()) else {
+        return;
+    };
+    let title = props.Title().map(|s| s.to_string_lossy()).unwrap_or_default();
+    let artist = props
+        .Artist()
+        .map(|s| s.to_string_lossy())
+        .ok()
+        .filter(|s| !s.is_empty());
+    let app_name = pretty_app(
+        &session
+            .SourceAppUserModelId()
+            .map(|s| s.to_string_lossy())
+            .unwrap_or_default(),
+    );
+    let playing = session
+        .GetPlaybackInfo()
+        .and_then(|info| info.PlaybackStatus())
+        .is_ok_and(|status| status == Status::Playing);
+    let (position_ms, duration_ms) = match session.GetTimelineProperties() {
+        Ok(t) => {
+            let start = t.StartTime().map(ticks_to_ms).unwrap_or(0);
+            let end = t.EndTime().map(ticks_to_ms).unwrap_or(0);
+            let pos = t.Position().map(ticks_to_ms).unwrap_or(0);
+            let mut pos = pos.saturating_sub(start);
+            // La posición es la de `LastUpdatedTime`: se avanza si está sonando.
+            if playing && let Ok(updated) = t.LastUpdatedTime() {
+                pos = pos.saturating_add(elapsed_since_ms(updated.universal_time));
+            }
+            let duration = end.saturating_sub(start);
+            (if duration > 0 { pos.min(duration) } else { pos }, duration)
+        }
+        Err(_) => (0, 0),
+    };
+    if title.is_empty() && artist.is_none() {
+        return;
+    }
+    if let Ok(mut last) = LAST_APP.lock() {
+        *last = Some(app_name.clone());
+    }
+    crate::ingest(
+        app,
+        IslandEvent::Media {
+            app: app_name,
+            title: title.clone(),
+            artist: artist.clone(),
+            playing,
+            position_ms,
+            duration_ms,
+        },
+    );
+    if with_artwork {
+        let key = format!("{title}\u{1f}{}", artist.unwrap_or_default());
+        let unchanged = LAST_ART_KEY
+            .lock()
+            .is_ok_and(|last| last.as_deref() == Some(key.as_str()));
+        if !unchanged {
+            let art = props.Thumbnail().ok().and_then(|t| read_artwork(&t));
+            if let Ok(mut last) = LAST_ART_KEY.lock() {
+                *last = Some(key);
+            }
+            let _ = app.emit("island://artwork", art);
+        }
+    }
+}
+
+fn elapsed_since_ms(updated_filetime: i64) -> u64 {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| (d.as_nanos() / 100) as i64)
+        .unwrap_or(0)
+        + FILETIME_UNIX_OFFSET;
+    ((now - updated_filetime).max(0) / 10_000) as u64
+}
+
+/// Convierte la carátula en una URL `data:` lista para un `<img>`.
+fn read_artwork(reference: &IRandomAccessStreamReference) -> Option<String> {
+    let stream = reference.OpenReadAsync().ok()?.join().ok()?;
+    let size = u32::try_from(stream.Size().ok()?).ok()?;
+    if size == 0 || size > MAX_ARTWORK_BYTES {
+        return None;
+    }
+    let mime = stream
+        .ContentType()
+        .map(|s| s.to_string_lossy())
+        .ok()
+        .filter(|m| m.starts_with("image/"))
+        .unwrap_or_else(|| "image/jpeg".into());
+    let reader = DataReader::CreateDataReader(&stream).ok()?;
+    reader.LoadAsync(size).ok()?.join().ok()?;
+    let mut bytes = vec![0u8; size as usize];
+    reader.ReadBytes(&mut bytes).ok()?;
+    Some(format!("data:{mime};base64,{}", STANDARD.encode(bytes)))
+}
+
+/// `Spotify.exe` → `Spotify`; `Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic` → `ZuneMusic`.
+pub(crate) fn pretty_app(id: &str) -> String {
+    let tail = id.rsplit('!').next().unwrap_or(id);
+    let tail = tail.strip_suffix(".exe").unwrap_or(tail);
+    let tail = tail.rsplit('.').next().unwrap_or(tail);
+    if tail.is_empty() {
+        "Multimedia".into()
+    } else {
+        tail.to_owned()
+    }
+}
+
+/// Acciones de transporte desde la isla. `seek_ms` solo se usa con `seek`.
+pub fn control(action: &str, seek_ms: Option<u64>) -> Result<(), String> {
+    let session = current_session().ok_or("No hay ninguna sesión multimedia activa")?;
+    let action = action.to_owned();
+    std::thread::spawn(move || {
+        let _ = match action.as_str() {
+            "play_pause" => session.TryTogglePlayPauseAsync().and_then(|o| o.join()),
+            "next" => session.TrySkipNextAsync().and_then(|o| o.join()),
+            "previous" => session.TrySkipPreviousAsync().and_then(|o| o.join()),
+            "seek" => {
+                let ticks = seek_ms.unwrap_or(0).saturating_mul(10_000) as i64;
+                session
+                    .TryChangePlaybackPositionAsync(ticks)
+                    .and_then(|o| o.join())
+            }
+            _ => Ok(false),
+        };
+    });
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pretty_app;
+
+    #[test]
+    fn prettifies_app_ids() {
+        assert_eq!(pretty_app("Spotify.exe"), "Spotify");
+        assert_eq!(
+            pretty_app("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic"),
+            "ZuneMusic"
+        );
+        assert_eq!(pretty_app(""), "Multimedia");
+    }
+}
