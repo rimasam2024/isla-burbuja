@@ -286,7 +286,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
         step.run()
     }
 
-    private fun currentPlacement() = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) config.android.landscape else config.android.portrait
+    private fun currentPlacement() = Profiles.current(this, config)
 
     private fun placeWindow() {
         if (!::layout.isInitialized || !shown) return

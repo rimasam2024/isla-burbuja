@@ -119,7 +119,7 @@ class FallbackOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwne
         place()
     }
 
-    private fun placement() = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) config.android.landscape else config.android.portrait
+    private fun placement() = Profiles.current(this, config)
 
     private fun place() {
         if (!::params.isInitialized) return

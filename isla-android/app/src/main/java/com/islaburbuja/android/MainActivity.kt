@@ -35,6 +35,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.dp
 import uniffi.isla_core.AndroidStyle
 import uniffi.isla_core.ColorSource
+import uniffi.isla_core.Orientation
+import uniffi.isla_core.Placement
 import uniffi.isla_core.ThemeMode
 
 class MainActivity : ComponentActivity() {
@@ -112,17 +114,19 @@ class MainActivity : ComponentActivity() {
                     }
 
                     Text("Calibración vertical", style = MaterialTheme.typography.titleMedium)
-                    val portrait = config.android.portrait
-                    CalibrationControl("Desplazamiento X", portrait.offsetXDp, -100f..100f) { config = config.copy(android = config.android.copy(portrait = portrait.copy(offsetXDp = it))) }
-                    CalibrationControl("Desplazamiento Y", portrait.offsetYDp, -50f..120f) { config = config.copy(android = config.android.copy(portrait = portrait.copy(offsetYDp = it))) }
-                    CalibrationControl("Ancho", portrait.widthDp, 40f..300f) { config = config.copy(android = config.android.copy(portrait = portrait.copy(widthDp = it))) }
-                    CalibrationControl("Alto", portrait.heightDp, 16f..100f) { config = config.copy(android = config.android.copy(portrait = portrait.copy(heightDp = it))) }
+                    val portrait = Profiles.placement(config, Orientation.PORTRAIT)
+                    fun setPortrait(p: Placement) { config = Profiles.withPlacement(config, Orientation.PORTRAIT, p) }
+                    CalibrationControl("Desplazamiento X", portrait.offsetXDp, -100f..100f) { setPortrait(portrait.copy(offsetXDp = it)) }
+                    CalibrationControl("Desplazamiento Y", portrait.offsetYDp, -50f..120f) { setPortrait(portrait.copy(offsetYDp = it)) }
+                    CalibrationControl("Ancho", portrait.widthDp, 40f..300f) { setPortrait(portrait.copy(widthDp = it)) }
+                    CalibrationControl("Alto", portrait.heightDp, 16f..100f) { setPortrait(portrait.copy(heightDp = it)) }
                     Text("Calibración horizontal", style = MaterialTheme.typography.titleMedium)
-                    val landscape = config.android.landscape
-                    CalibrationControl("Desplazamiento X", landscape.offsetXDp, -200f..200f) { config = config.copy(android = config.android.copy(landscape = landscape.copy(offsetXDp = it))) }
-                    CalibrationControl("Desplazamiento Y", landscape.offsetYDp, -50f..120f) { config = config.copy(android = config.android.copy(landscape = landscape.copy(offsetYDp = it))) }
-                    CalibrationControl("Ancho", landscape.widthDp, 40f..300f) { config = config.copy(android = config.android.copy(landscape = landscape.copy(widthDp = it))) }
-                    CalibrationControl("Alto", landscape.heightDp, 16f..100f) { config = config.copy(android = config.android.copy(landscape = landscape.copy(heightDp = it))) }
+                    val landscape = Profiles.placement(config, Orientation.LANDSCAPE)
+                    fun setLandscape(p: Placement) { config = Profiles.withPlacement(config, Orientation.LANDSCAPE, p) }
+                    CalibrationControl("Desplazamiento X", landscape.offsetXDp, -200f..200f) { setLandscape(landscape.copy(offsetXDp = it)) }
+                    CalibrationControl("Desplazamiento Y", landscape.offsetYDp, -50f..120f) { setLandscape(landscape.copy(offsetYDp = it)) }
+                    CalibrationControl("Ancho", landscape.widthDp, 40f..300f) { setLandscape(landscape.copy(widthDp = it)) }
+                    CalibrationControl("Alto", landscape.heightDp, 16f..100f) { setLandscape(landscape.copy(heightDp = it)) }
                     Text("Gestos", style = MaterialTheme.typography.titleMedium)
                     val gestures = config.android.gestures
                     fun cycle(current: String) = GESTURE_ACTIONS[(GESTURE_ACTIONS.indexOfFirst { it.first == current } + 1).mod(GESTURE_ACTIONS.size)].first
@@ -141,7 +145,7 @@ class MainActivity : ComponentActivity() {
                     Text("Vista previa", style = MaterialTheme.typography.titleMedium)
                     Card(Modifier.fillMaxWidth()) {
                         IslandShape(config.android.style, uniffi.isla_core.IslandMode.EXPANDED, config.theme.motion,
-                            Modifier.padding(12.dp).size(config.android.portrait.widthDp.dp, config.android.portrait.heightDp.dp))
+                            Modifier.padding(12.dp).size(portrait.widthDp.dp, portrait.heightDp.dp))
                     }
                     Button(onClick = { ConfigStore.save(this@MainActivity, config) }, Modifier.fillMaxWidth()) { Text("Guardar configuración") }
 
