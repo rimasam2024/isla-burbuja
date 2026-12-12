@@ -9,9 +9,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::protocol::CoreError;
+use crate::schema::{
+    default_events, validate_animation, validate_appearance, validate_events, validate_placement,
+    validate_profiles, validate_visibility, AnimationConfig, AppearanceConfig, EventConfig,
+    HapticsConfig, Profile, VisibilityConfig,
+};
 
 /// Versión actual del esquema de configuración.
-pub const CONFIG_SCHEMA: u32 = 1;
+pub const CONFIG_SCHEMA: u32 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "snake_case")]
@@ -253,6 +258,15 @@ pub struct IslandConfig {
     pub behavior: BehaviorConfig,
     pub android: AndroidConfig,
     pub desktop: DesktopConfig,
+    /// Perfiles por resolución y orientación (Android) o por monitor (escritorio).
+    pub profiles: Vec<Profile>,
+    /// Apariencia global; un perfil puede sustituirla.
+    pub appearance: AppearanceConfig,
+    pub animation: AnimationConfig,
+    pub haptics: HapticsConfig,
+    pub visibility: VisibilityConfig,
+    /// Eventos de la mini cápsula (uno por tipo del catálogo).
+    pub events: Vec<EventConfig>,
 }
 
 impl Default for IslandConfig {
@@ -263,6 +277,12 @@ impl Default for IslandConfig {
             behavior: BehaviorConfig::default(),
             android: AndroidConfig::default(),
             desktop: DesktopConfig::default(),
+            profiles: Vec::new(),
+            appearance: AppearanceConfig::default(),
+            animation: AnimationConfig::default(),
+            haptics: HapticsConfig::default(),
+            visibility: VisibilityConfig::default(),
+            events: default_events(),
         }
     }
 }
@@ -273,24 +293,8 @@ impl IslandConfig {
         if !(-1.0..=1.0).contains(&self.theme.contrast) {
             return bad(format!("theme.contrast = {}", self.theme.contrast));
         }
-        for (name, p) in [
-            ("portrait", &self.android.portrait),
-            ("landscape", &self.android.landscape),
-        ] {
-            let ok = |v: f32, lo: f32, hi: f32| v.is_finite() && (lo..=hi).contains(&v);
-            if !ok(p.width_dp, 8.0, 600.0) || !ok(p.height_dp, 8.0, 200.0) {
-                return bad(format!(
-                    "android.{name}: tamaño {}x{}",
-                    p.width_dp, p.height_dp
-                ));
-            }
-            if !ok(p.offset_x_dp, -400.0, 400.0) || !ok(p.offset_y_dp, -100.0, 400.0) {
-                return bad(format!(
-                    "android.{name}: desplazamiento {},{}",
-                    p.offset_x_dp, p.offset_y_dp
-                ));
-            }
-        }
+        validate_placement("android.portrait", &self.android.portrait)?;
+        validate_placement("android.landscape", &self.android.landscape)?;
         let g = &self.android.gestures;
         for (name, action) in [
             ("tap", &g.tap),
@@ -329,6 +333,11 @@ impl IslandConfig {
         if !self.desktop.offset_x.is_finite() || !self.desktop.offset_y.is_finite() {
             return bad("desktop: desplazamiento no finito".into());
         }
+        validate_profiles(&self.profiles)?;
+        validate_appearance("appearance", &self.appearance)?;
+        validate_animation(&self.animation)?;
+        validate_visibility(&self.visibility)?;
+        validate_events(&self.events)?;
         Ok(())
     }
 }
@@ -341,7 +350,33 @@ const MIGRATIONS: &[Migration] = &[
     // v0 → v1: archivos sin campo `schema` (anteriores al versionado).
     // Su forma es compatible; solo se marcan como v1.
     |_| {},
+    // v1 → v2 (Fase 2b): la calibración de Android pasa a ser dos perfiles sin
+    // resolución concreta (0×0). Los campos antiguos se conservan hasta que las
+    // interfaces lean los perfiles. Las secciones nuevas toman sus valores por defecto.
+    seed_profiles_from_android,
 ];
+
+fn seed_profiles_from_android(value: &mut Value) {
+    let Some(obj) = value.as_object_mut() else {
+        return;
+    };
+    if obj.contains_key("profiles") {
+        return;
+    }
+    let mut profiles = Vec::new();
+    for orientation in ["portrait", "landscape"] {
+        let Some(placement) = obj.get("android").and_then(|a| a.get(orientation)) else {
+            continue;
+        };
+        profiles.push(serde_json::json!({
+            "key": { "platform": "android", "orientation": orientation },
+            "placement": placement,
+        }));
+    }
+    if !profiles.is_empty() {
+        obj.insert("profiles".into(), Value::Array(profiles));
+    }
+}
 
 /// Lleva un JSON de configuración de cualquier versión conocida a la actual.
 pub fn migrate(mut value: Value) -> Result<Value, CoreError> {

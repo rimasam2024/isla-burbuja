@@ -1,0 +1,163 @@
+use isla_core::*;
+
+fn key(w: u32, h: u32) -> ProfileKey {
+    ProfileKey {
+        width_px: w,
+        height_px: h,
+        orientation: Orientation::from_size(w, h),
+        ..ProfileKey::default()
+    }
+}
+
+fn profile(k: ProfileKey, width_dp: f32) -> Profile {
+    Profile {
+        key: k,
+        placement: Placement {
+            width_dp,
+            ..Placement::default()
+        },
+        appearance: None,
+    }
+}
+
+#[test]
+fn default_round_trips_through_json() {
+    let config = IslandConfig::default();
+    let back = config_from_json(config_to_json(config.clone()).unwrap()).unwrap();
+    assert_eq!(back, config);
+}
+
+#[test]
+fn catalog_has_every_event_once_and_enabled() {
+    let events = event_catalog_default();
+    assert_eq!(events.len(), EventKind::ALL.len());
+    assert!(events.iter().all(|e| e.enabled));
+    let low = events
+        .iter()
+        .find(|e| e.kind == EventKind::BatteryLow)
+        .unwrap();
+    assert_eq!(low.threshold_percent, Some(5));
+}
+
+#[test]
+fn v1_file_migrates_android_placements_into_profiles() {
+    let json =
+        r#"{"schema":1,"android":{"portrait":{"width_dp":150.0},"landscape":{"width_dp":90.0}}}"#;
+    let config = config_from_json(json.into()).unwrap();
+    assert_eq!(config.schema, CONFIG_SCHEMA);
+    assert_eq!(config.profiles.len(), 2);
+    assert_eq!(config.profiles[0].key.orientation, Orientation::Portrait);
+    assert_eq!(config.profiles[0].placement.width_dp, 150.0);
+    assert_eq!(config.profiles[1].key.orientation, Orientation::Landscape);
+    assert_eq!(config.android.portrait.width_dp, 150.0);
+    assert_eq!(config.events.len(), EventKind::ALL.len());
+}
+
+#[test]
+fn v1_file_without_android_section_gets_no_profiles() {
+    let config = config_from_json(r#"{"schema":1}"#.into()).unwrap();
+    assert!(config.profiles.is_empty());
+}
+
+#[test]
+fn export_keeps_platform_specific_keys() {
+    let mut c = IslandConfig::default();
+    c.haptics.intensity = HapticIntensity::Strong;
+    c.visibility.hidden_apps = vec!["com.game.fullscreen".into()];
+    let back = config_from_json(config_to_json(c.clone()).unwrap()).unwrap();
+    assert_eq!(back.haptics.intensity, HapticIntensity::Strong);
+    assert_eq!(back.visibility.hidden_apps, c.visibility.hidden_apps);
+}
+
+#[test]
+fn resolve_returns_exact_profile() {
+    let p = profile(key(1080, 2400), 140.0);
+    let found = profile_resolve(
+        vec![profile(key(720, 1600), 100.0), p.clone()],
+        key(1080, 2400),
+    );
+    assert_eq!(found, p);
+}
+
+#[test]
+fn resolve_derives_from_nearest_same_orientation() {
+    let profiles = vec![
+        profile(key(2400, 1080), 80.0),
+        profile(key(720, 1600), 100.0),
+        profile(key(1080, 2340), 140.0),
+    ];
+    let found = profile_resolve(profiles, key(1080, 2400));
+    assert_eq!(found.key, key(1080, 2400));
+    assert_eq!(found.placement.width_dp, 140.0);
+}
+
+#[test]
+fn resolve_with_no_profiles_uses_defaults() {
+    let found = profile_resolve(vec![], key(1080, 2400));
+    assert_eq!(found.placement, Placement::default());
+    assert_eq!(found.key, key(1080, 2400));
+}
+
+#[test]
+fn resolve_ignores_other_platform() {
+    let mut desktop = profile(key(1920, 1080), 300.0);
+    desktop.key.platform = ProfilePlatform::Desktop;
+    let found = profile_resolve(vec![desktop], key(1080, 2400));
+    assert_eq!(found.placement, Placement::default());
+}
+
+#[test]
+fn upsert_replaces_same_key_and_caps_total() {
+    let mut profiles = profile_upsert(vec![], profile(key(1, 2), 100.0)).unwrap();
+    profiles = profile_upsert(profiles, profile(key(1, 2), 120.0)).unwrap();
+    assert_eq!(profiles.len(), 1);
+    assert_eq!(profiles[0].placement.width_dp, 120.0);
+    for i in 0..MAX_PROFILES as u32 {
+        profiles = match profile_upsert(profiles, profile(key(10 + i, 5), 100.0)) {
+            Ok(p) => p,
+            Err(_) => return,
+        };
+    }
+    panic!("debía rechazar al superar MAX_PROFILES");
+}
+
+#[test]
+fn out_of_range_values_are_rejected() {
+    type Mutation = Box<dyn Fn(&mut IslandConfig)>;
+    let cases: Vec<Mutation> = vec![
+        Box::new(|c| c.animation.duration_percent = 0),
+        Box::new(|c| c.animation.duration_percent = 301),
+        Box::new(|c| c.appearance.glow.intensity_percent = 101),
+        Box::new(|c| c.appearance.border.width_dp = f32::NAN),
+        Box::new(|c| c.events[0].content.variant = MAX_VARIANT + 1),
+        Box::new(|c| c.events[0].content.speed_percent = 5),
+        Box::new(|c| c.events[0].threshold_percent = Some(10)),
+        Box::new(|c| {
+            let i = c
+                .events
+                .iter()
+                .position(|e| e.kind == EventKind::BatteryLow)
+                .unwrap();
+            c.events[i].threshold_percent = Some(0);
+        }),
+        Box::new(|c| c.events.push(EventConfig::new(EventKind::UsbConnected))),
+        Box::new(|c| c.visibility.hidden_apps = vec!["a".into(), "a".into()]),
+        Box::new(|c| c.visibility.hidden_apps = vec!["  ".into()]),
+        Box::new(|c| {
+            c.profiles = vec![profile(key(1, 2), 100.0), profile(key(1, 2), 90.0)];
+        }),
+        Box::new(|c| c.profiles = vec![profile(key(1, 2), 5.0)]),
+    ];
+    for (i, mutate) in cases.iter().enumerate() {
+        let mut c = IslandConfig::default();
+        mutate(&mut c);
+        assert!(c.validate().is_err(), "caso {i} debía fallar");
+    }
+}
+
+#[test]
+fn old_file_without_new_sections_gets_defaults() {
+    let config = config_from_json(r#"{"schema":2,"theme":{"mode":"dark"}}"#.into()).unwrap();
+    assert_eq!(config.animation, AnimationConfig::default());
+    assert_eq!(config.events, event_catalog_default());
+}

@@ -3,16 +3,16 @@ use isla_core::*;
 #[test]
 fn json_vacio_da_los_valores_por_defecto() {
     let config = config_from_json("{}".into()).unwrap();
-    assert_eq!(config.schema, 1);
+    assert_eq!(config.schema, CONFIG_SCHEMA);
     assert_eq!(config, IslandConfig::default());
     assert_eq!(config.behavior, BehaviorConfig::default());
     assert_eq!(config.theme, ThemeConfig::default());
 }
 
 #[test]
-fn json_sin_schema_se_migra_a_1() {
+fn json_sin_schema_se_migra_a_la_actual() {
     let config = config_from_json(r#"{"theme":{"mode":"dark"}}"#.into()).unwrap();
-    assert_eq!(config.schema, 1);
+    assert_eq!(config.schema, CONFIG_SCHEMA);
     assert_eq!(config.theme.mode, ThemeMode::Dark);
 }
 
@@ -22,7 +22,7 @@ fn schema_futuro_da_error_de_version() {
         config_from_json(r#"{"schema":99}"#.into()),
         Err(CoreError::UnsupportedVersion {
             found: 99,
-            expected: 1
+            expected: CONFIG_SCHEMA
         })
     ));
 }

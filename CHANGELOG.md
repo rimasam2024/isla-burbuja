@@ -4,6 +4,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+### Fase 2b — Esquema de personalización (en curso)
+- `isla-core`: esquema de configuración v2 en `schema.rs` con perfiles por pantalla (`ProfileKey`: plataforma, monitor, resolución, orientación y escala), apariencia día/noche (fondo, borde, sombra, degradado, glow, efecto al tocar), animaciones (fruta/robot, rebote, duración, «Disminuir animaciones»), hápticos, visibilidad (pantalla de bloqueo, pantalla completa y apps ocultas) y catálogo de 31 eventos con su editor de 4 pestañas (contenido, icono, color y animación de entrada).
+- Migración v1 → v2: la calibración de Android (`portrait`/`landscape`) se copia a dos perfiles sin resolución concreta; los campos antiguos se mantienen hasta que las interfaces lean los perfiles.
+- `profile_resolve` (perfil exacto o derivado del más parecido, sin guardarlo), `profile_upsert` y `event_catalog_default`, expuestos por UniFFI. Validación de rangos, claves repetidas y límites.
+- Tests: `tests/schema.rs` (12) y ajuste de `tests/config.rs` a la versión actual.
+- Sin hacer: que Android y escritorio lean y escriban el esquema nuevo, y las interfaces (editor, vista previa). Sin verificar: regeneración de los bindings de Kotlin y `assembleDebug` con los tipos nuevos.
+
 ### Fase 4 — Módulo Comidas (escritorio y Android)
 - `isla-core`: cliente de Comidas (`comidas_net`): Supabase Auth con contraseña u OTP por correo (`/auth/v1/otp` + `/verify`), renovación del token, lectura por PostgREST (casa, planes, sobras) y suscripción Realtime (Phoenix v1) con reconexión. La URL del proyecto y la clave publicable son configurables. TLS con rustls/ring.
 - `isla-core`: generación de tarjetas (`comidas`): «Hoy comes…», «Saca del congelador» (la víspera), «Hoy toca compra» (el día de la compra de la casa) y «Sobras por consumir». Tests de fechas y tarjetas.
