@@ -304,7 +304,20 @@ impl Engine {
                 self.current_id = None;
                 self.set_mode(IslandMode::Idle, now_ms);
             }
-            Some((id, ringing)) => {
+            Some((best_id, ringing)) => {
+                // Desplegada, la tarjeta que se está viendo no cambia sola (salvo una llamada entrante):
+                // así un reproductor que pasa por pausa entre dos vídeos no cede el sitio a otro.
+                let keep = self.mode == IslandMode::Expanded
+                    && !ringing
+                    && self
+                        .current_id
+                        .as_ref()
+                        .is_some_and(|cur| self.items.iter().any(|item| &item.id == cur));
+                let id = if keep {
+                    self.current_id.clone().unwrap_or(best_id)
+                } else {
+                    best_id
+                };
                 let changed = self.current_id.as_deref() != Some(id.as_str());
                 self.current_id = Some(id);
                 if ringing {
@@ -340,6 +353,12 @@ impl Engine {
                 // Contenido nuevo: deja de mandar la elección manual.
                 self.pinned_id = None;
                 self.items.push(item);
+                // Las utilidades van siempre al final de las pestañas y Ajustes es la más a la izquierda de ellas.
+                self.items.sort_by_key(|item| match item.id.as_str() {
+                    "settings" => 1,
+                    "controls" | "launcher" | "clipboard" => 2,
+                    _ => 0,
+                });
             }
         }
     }
@@ -506,5 +525,35 @@ impl IslandEngine {
 
     pub fn set_behavior(&self, behavior: BehaviorConfig, now_ms: u64) -> IslandSnapshot {
         self.with(|e| e.set_behavior(behavior, now_ms))
+    }
+}
+
+#[cfg(test)]
+mod sticky_tests {
+    use super::*;
+
+    fn media(app: &str, playing: bool) -> IslandEvent {
+        IslandEvent::Media {
+            app: app.into(),
+            title: "t".into(),
+            artist: None,
+            playing,
+            position_ms: 0,
+            duration_ms: 0,
+        }
+    }
+
+    #[test]
+    fn expanded_card_stays_when_its_player_pauses() {
+        let mut engine = Engine::new(BehaviorConfig::default());
+        engine.push_event(media("spotify", true), 1);
+        engine.push_event(media("youtube", true), 2);
+        engine.select("media:youtube", 3);
+        engine.input(UserInput::Tap, 4);
+        assert_eq!(engine.snapshot(5).mode, IslandMode::Expanded);
+        // YouTube pasa por pausa entre dos vídeos mientras Spotify sigue sonando.
+        let snap = engine.push_event(media("youtube", false), 6);
+        assert_eq!(snap.current.unwrap().id, "media:youtube");
+        assert_eq!(snap.mode, IslandMode::Expanded);
     }
 }

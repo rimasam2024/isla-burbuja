@@ -1,4 +1,6 @@
 #[cfg(any(windows, target_os = "macos"))]
+mod clipboard;
+mod launcher;
 mod platform;
 
 use isla_core::{
@@ -20,6 +22,13 @@ struct AppState {
     config_path: PathBuf,
     app: tauri::AppHandle,
     timer: Arc<TimerControl>,
+}
+
+/// Datos de las utilidades: lanzador y historial del portapapeles.
+struct Tools {
+    clip: Mutex<clipboard::ClipboardHistory>,
+    clip_path: PathBuf,
+    launcher_path: PathBuf,
 }
 
 struct TimerControl {
@@ -263,6 +272,242 @@ fn media_control(
     }
 }
 
+/// Niveles actuales de los sliders (0.0..=1.0); `None` si el SO no los expone.
+#[derive(Serialize)]
+struct Levels {
+    volume: Option<f32>,
+    brightness: Option<f32>,
+}
+
+#[tauri::command]
+fn get_levels() -> Levels {
+    #[cfg(windows)]
+    return Levels {
+        volume: platform::windows::volume::get(),
+        brightness: platform::windows::brightness::get(),
+    };
+    #[cfg(target_os = "macos")]
+    return Levels {
+        volume: platform::macos::controls::volume(),
+        brightness: platform::macos::controls::brightness(),
+    };
+    #[cfg(not(any(windows, target_os = "macos")))]
+    Levels {
+        volume: None,
+        brightness: None,
+    }
+}
+
+/// Ajusta un slider (`volume` o `brightness`) con un valor entre 0 y 1.
+#[tauri::command]
+fn set_level(kind: String, value: f32) -> Result<(), String> {
+    #[cfg(windows)]
+    return match kind.as_str() {
+        "volume" => platform::windows::volume::set(value),
+        "brightness" => platform::windows::brightness::set(value),
+        _ => Err("Control desconocido".into()),
+    };
+    #[cfg(target_os = "macos")]
+    return match kind.as_str() {
+        "volume" => platform::macos::controls::set_volume(value),
+        "brightness" => platform::macos::controls::set_brightness(value),
+        _ => Err("Control desconocido".into()),
+    };
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = (kind, value);
+        Err("Controles no disponibles en esta plataforma todavía".into())
+    }
+}
+
+/// Aplicaciones con audio y su volumen individual.
+#[cfg(windows)]
+#[tauri::command]
+fn get_app_volumes() -> Vec<platform::windows::volume::AppVolume> {
+    platform::windows::volume::list_apps()
+}
+
+#[cfg(not(windows))]
+#[tauri::command]
+fn get_app_volumes() -> Vec<String> {
+    Vec::new()
+}
+
+/// Ajusta el volumen (0 a 1) de una aplicación por nombre de proceso.
+#[tauri::command]
+fn set_app_volume(name: String, value: f32) -> Result<(), String> {
+    #[cfg(windows)]
+    return platform::windows::volume::set_app(&name, value);
+    #[cfg(not(windows))]
+    {
+        let _ = (name, value);
+        Err("Volumen por aplicación no disponible en esta plataforma todavía".into())
+    }
+}
+
+/// Muestra una tarjeta de utilidad (`controls`, `launcher` o `clipboard`) en la isla.
+pub(crate) fn show_panel(app: &tauri::AppHandle, id: &str, title: &str) {
+    use isla_core::{Card, Priority};
+    ingest(
+        app,
+        IslandEvent::Provider {
+            card: Card {
+                id: id.into(),
+                provider: id.into(),
+                priority: Priority::High,
+                title: title.into(),
+                subtitle: None,
+                icon: None,
+                progress: None,
+                actions: vec![],
+                expires_at_ms: None,
+            },
+        },
+    );
+    if id != "controls"
+        && let Some(window) = app.get_webview_window("island")
+    {
+        let _ = window.set_ignore_cursor_events(false);
+        let _ = window.set_focus();
+    }
+}
+
+/// Abre el selector de archivos del sistema para elegir un programa o script.
+#[tauri::command]
+async fn pick_launch_file(app: tauri::AppHandle) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    app.dialog()
+        .file()
+        .add_filter(
+            "Programas y scripts",
+            &["exe", "lnk", "bat", "cmd", "ps1", "py", "sh"],
+        )
+        .add_filter("Todos los archivos", &["*"])
+        .blocking_pick_file()
+        .and_then(|path| path.into_path().ok())
+        .map(|path| path.to_string_lossy().into_owned())
+}
+
+fn tools(state: &tauri::State<'_, Arc<Tools>>) -> Arc<Tools> {
+    Arc::clone(state)
+}
+
+#[tauri::command]
+fn launcher_list(query: String, state: tauri::State<'_, Arc<Tools>>) -> Vec<launcher::LaunchEntry> {
+    launcher::search(&launcher::load(&tools(&state).launcher_path), &query)
+}
+
+#[tauri::command]
+fn launcher_add(
+    name: String,
+    target: String,
+    state: tauri::State<'_, Arc<Tools>>,
+) -> Result<(), String> {
+    let target = target.trim().trim_matches('"').to_string();
+    let name = name.trim().to_string();
+    if name.is_empty() || target.is_empty() {
+        return Err("Indica un nombre y una ruta".into());
+    }
+    let kind = match std::path::Path::new(&target)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_lowercase)
+        .as_deref()
+    {
+        Some("ps1" | "bat" | "cmd" | "sh" | "py") => launcher::LaunchKind::Script,
+        _ => launcher::LaunchKind::Program,
+    };
+    let tools = tools(&state);
+    let mut entries = launcher::load(&tools.launcher_path);
+    entries.push(launcher::LaunchEntry {
+        id: now_ms().to_string(),
+        name,
+        target,
+        args: vec![],
+        kind,
+    });
+    launcher::save(&tools.launcher_path, &entries).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn launcher_remove(id: String, state: tauri::State<'_, Arc<Tools>>) -> Result<(), String> {
+    let tools = tools(&state);
+    let mut entries = launcher::load(&tools.launcher_path);
+    entries.retain(|e| e.id != id);
+    launcher::save(&tools.launcher_path, &entries).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn launcher_launch(id: String, state: tauri::State<'_, Arc<Tools>>) -> Result<(), String> {
+    let entries = launcher::load(&tools(&state).launcher_path);
+    let entry = entries
+        .iter()
+        .find(|e| e.id == id)
+        .ok_or("La entrada ya no existe")?;
+    launcher::launch(entry)
+}
+
+#[tauri::command]
+fn clipboard_list(query: String, state: tauri::State<'_, Arc<Tools>>) -> Vec<clipboard::ClipEntry> {
+    let tools = tools(&state);
+    let Ok(history) = tools.clip.lock() else {
+        return Vec::new();
+    };
+    if query.trim().is_empty() {
+        history.entries().to_vec()
+    } else {
+        history.search(&query)
+    }
+}
+
+/// Aplica un cambio al historial y lo guarda.
+fn edit_clipboard(
+    state: &tauri::State<'_, Arc<Tools>>,
+    change: impl FnOnce(&mut clipboard::ClipboardHistory),
+) -> Result<(), String> {
+    let tools = tools(state);
+    let mut history = tools.clip.lock().map_err(|e| e.to_string())?;
+    change(&mut history);
+    clipboard::save(&history, &tools.clip_path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn clipboard_pin(id: u64, state: tauri::State<'_, Arc<Tools>>) -> Result<(), String> {
+    edit_clipboard(&state, |h| h.toggle_pin(id))
+}
+
+#[tauri::command]
+fn clipboard_remove(id: u64, state: tauri::State<'_, Arc<Tools>>) -> Result<(), String> {
+    edit_clipboard(&state, |h| h.remove(id))
+}
+
+#[tauri::command]
+fn clipboard_clear(state: tauri::State<'_, Arc<Tools>>) -> Result<(), String> {
+    edit_clipboard(&state, |h| h.clear_unpinned())
+}
+
+/// Copia una entrada del historial al portapapeles del sistema.
+#[tauri::command]
+fn clipboard_copy(id: u64, state: tauri::State<'_, Arc<Tools>>) -> Result<(), String> {
+    let text = {
+        let tools = tools(&state);
+        let history = tools.clip.lock().map_err(|e| e.to_string())?;
+        history
+            .entries()
+            .iter()
+            .find(|e| e.id == id)
+            .map(|e| e.text.clone())
+            .ok_or("La entrada ya no existe")?
+    };
+    #[cfg(windows)]
+    return clipboard::write_text(&text);
+    #[cfg(not(windows))]
+    {
+        let _ = text;
+        Err("Portapapeles no disponible en esta plataforma todavía".into())
+    }
+}
+
 #[tauri::command]
 fn get_config(state: tauri::State<'_, Arc<AppState>>) -> Result<IslandConfig, String> {
     state
@@ -272,13 +517,46 @@ fn get_config(state: tauri::State<'_, Arc<AppState>>) -> Result<IslandConfig, St
         .map(|c| c.clone())
 }
 
+/// Registra los atajos globales de la configuración, sustituyendo los anteriores.
+fn register_shortcuts(
+    app: &tauri::AppHandle,
+    shortcuts: &isla_core::ShortcutsConfig,
+) -> Result<(), String> {
+    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+    let manager = app.global_shortcut();
+    manager.unregister_all().map_err(|e| e.to_string())?;
+    for shortcut in [
+        &shortcuts.controls,
+        &shortcuts.launcher,
+        &shortcuts.clipboard,
+        &shortcuts.settings,
+    ] {
+        manager
+            .register(shortcut.as_str())
+            .map_err(|e| format!("No se pudo registrar «{shortcut}»: {e}"))?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn set_config(
     config: IslandConfig,
     state: tauri::State<'_, Arc<AppState>>,
 ) -> Result<IslandConfig, String> {
+    apply_config(config, state.inner())
+}
+
+/// Valida, guarda y aplica una configuración (también la importada de un archivo).
+fn apply_config(config: IslandConfig, state: &Arc<AppState>) -> Result<IslandConfig, String> {
     let json = config_to_json(config).map_err(|e| e.to_string())?;
     let validated = config_from_json(json.clone()).map_err(|e| e.to_string())?;
+    let previous = state.config.lock().map_err(|e| e.to_string())?.clone();
+    if previous.desktop.shortcuts != validated.desktop.shortcuts
+        && let Err(error) = register_shortcuts(&state.app, &validated.desktop.shortcuts)
+    {
+        let _ = register_shortcuts(&state.app, &previous.desktop.shortcuts);
+        return Err(error);
+    }
     if let Some(parent) = state.config_path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
@@ -289,7 +567,7 @@ fn set_config(
         .lock()
         .map_err(|e| e.to_string())?
         .set_behavior(validated.behavior.clone(), now_ms());
-    publish(state.inner(), snapshot);
+    publish(state, snapshot);
     if let Some(window) = state.app.get_webview_window("island") {
         let _ = place_window(&window, &validated);
     }
@@ -299,6 +577,50 @@ fn set_config(
     }
     emit_theme(&state.app, &validated);
     Ok(validated)
+}
+
+/// Guarda la configuración actual en un archivo JSON elegido por el usuario.
+#[tauri::command]
+async fn export_config(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<AppState>>,
+) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let config = state.config.lock().map_err(|e| e.to_string())?.clone();
+    let json = config_to_json(config).map_err(|e| e.to_string())?;
+    let Some(path) = app
+        .dialog()
+        .file()
+        .set_file_name("isla-burbuja-config.json")
+        .add_filter("Configuración (JSON)", &["json"])
+        .blocking_save_file()
+        .and_then(|path| path.into_path().ok())
+    else {
+        return Ok(false);
+    };
+    fs::write(path, json).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+/// Importa una configuración JSON (también la exportada desde Android) y la aplica.
+#[tauri::command]
+async fn import_config(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<AppState>>,
+) -> Result<Option<IslandConfig>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let Some(path) = app
+        .dialog()
+        .file()
+        .add_filter("Configuración (JSON)", &["json"])
+        .blocking_pick_file()
+        .and_then(|path| path.into_path().ok())
+    else {
+        return Ok(None);
+    };
+    let json = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let config = config_from_json(json).map_err(|e| e.to_string())?;
+    apply_config(config, state.inner()).map(Some)
 }
 
 #[tauri::command]
@@ -459,6 +781,36 @@ fn place_window(window: &WebviewWindow, config: &IslandConfig) -> tauri::Result<
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| {
+                    use tauri_plugin_global_shortcut::{Shortcut, ShortcutState};
+                    if event.state != ShortcutState::Pressed {
+                        return;
+                    }
+                    let Some(state) = app.try_state::<Arc<AppState>>() else {
+                        return;
+                    };
+                    let Ok(config) = state.config.lock() else {
+                        return;
+                    };
+                    let keys = &config.desktop.shortcuts;
+                    let is = |text: &str| text.parse::<Shortcut>().is_ok_and(|s| &s == shortcut);
+                    let panel = if is(&keys.launcher) {
+                        ("launcher", "Lanzador")
+                    } else if is(&keys.clipboard) {
+                        ("clipboard", "Portapapeles")
+                    } else if is(&keys.settings) {
+                        ("settings", "Ajustes")
+                    } else {
+                        ("controls", "Controles")
+                    };
+                    drop(config);
+                    show_panel(app, panel.0, panel.1);
+                })
+                .build(),
+        )
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
             let config_path = config_dir.join("config.json");
@@ -474,6 +826,15 @@ pub fn run() {
                 timer: Arc::new(TimerControl::new()),
             });
             app.manage(Arc::clone(&state));
+            if let Err(error) = register_shortcuts(app.handle(), &config.desktop.shortcuts) {
+                eprintln!("{error}");
+            }
+            let tools = Arc::new(Tools {
+                clip: Mutex::new(clipboard::load(&config_dir.join("clipboard.json"))),
+                clip_path: config_dir.join("clipboard.json"),
+                launcher_path: config_dir.join("launcher.json"),
+            });
+            app.manage(Arc::clone(&tools));
             start_timer(&state);
             start_theme_listener(app.handle().clone());
             let window = app.get_webview_window("island").expect("island window");
@@ -488,6 +849,22 @@ pub fn run() {
                 platform::windows::devices::start(app.handle().clone());
                 platform::windows::downloads::start(app.handle().clone());
                 platform::windows::notifications::start(app.handle().clone());
+                let watched = Arc::clone(&tools);
+                let notifier = app.handle().clone();
+                if let Some(text) = clipboard::read_text()
+                    && let Ok(mut history) = tools.clip.lock()
+                    && history.push(text, now_ms())
+                {
+                    let _ = clipboard::save(&history, &tools.clip_path);
+                }
+                clipboard::listen(move |text| {
+                    if let Ok(mut history) = watched.clip.lock()
+                        && history.push(text, now_ms())
+                    {
+                        let _ = clipboard::save(&history, &watched.clip_path);
+                        let _ = notifier.emit("island://clipboard", ());
+                    }
+                });
             }
             #[cfg(target_os = "macos")]
             platform::macos::start(app.handle().clone());
@@ -504,7 +881,23 @@ pub fn run() {
             get_config,
             set_config,
             get_theme,
-            list_monitors
+            list_monitors,
+            get_levels,
+            set_level,
+            get_app_volumes,
+            set_app_volume,
+            export_config,
+            import_config,
+            pick_launch_file,
+            launcher_list,
+            launcher_add,
+            launcher_remove,
+            launcher_launch,
+            clipboard_list,
+            clipboard_pin,
+            clipboard_remove,
+            clipboard_clear,
+            clipboard_copy
         ])
         .build(tauri::generate_context!())
         .expect("error al iniciar la aplicación")

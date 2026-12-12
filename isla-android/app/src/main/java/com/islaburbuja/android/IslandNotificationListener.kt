@@ -18,9 +18,13 @@ import uniffi.isla_core.SystemKind
 class IslandNotificationListener : NotificationListenerService() {
     private val controllers = mutableMapOf<String, MediaController>()
     private val sessionsListener = android.media.session.MediaSessionManager.OnActiveSessionsChangedListener { list -> trackSessions(list.orEmpty()) }
-    private val callback = object : MediaController.Callback() {
-        override fun onPlaybackStateChanged(state: PlaybackState?) { controllers.values.forEach { if (it.playbackState === state) emitMedia(it) } }
-        override fun onMetadataChanged(metadata: MediaMetadata?) { controllers.values.forEach { if (it.metadata === metadata) emitMedia(it) } }
+    private val callbacks = mutableMapOf<String, MediaController.Callback>()
+
+    /** Un callback por sesión: comparar objetos de estado por identidad perdía actualizaciones. */
+    private fun callbackFor(controller: MediaController) = object : MediaController.Callback() {
+        override fun onPlaybackStateChanged(state: PlaybackState?) = emitMedia(controller)
+        override fun onMetadataChanged(metadata: MediaMetadata?) = emitMedia(controller)
+        override fun onSessionDestroyed() = emit("dismiss", "id" to "media:${controller.packageName}")
     }
     private val replyActions = mutableMapOf<String, Pair<PendingIntent, RemoteInput>>()
     companion object {
@@ -62,15 +66,15 @@ class IslandNotificationListener : NotificationListenerService() {
     private fun trackSessions(list: List<MediaController>) {
         val active = list.associateBy { it.packageName }
         controllers.filterKeys { it !in active }.forEach { (pkg, old) ->
-            runCatching { old.unregisterCallback(callback) }
+            callbacks.remove(pkg)?.let { runCatching { old.unregisterCallback(it) } }
             controllers.remove(pkg)
             emit("dismiss", "id" to "media:$pkg")
         }
         active.forEach { (pkg, controller) ->
             if (controllers[pkg]?.sessionToken != controller.sessionToken) {
-                controllers[pkg]?.let { runCatching { it.unregisterCallback(callback) } }
+                callbacks.remove(pkg)?.let { cb -> controllers[pkg]?.let { runCatching { it.unregisterCallback(cb) } } }
                 controllers[pkg] = controller
-                controller.registerCallback(callback)
+                callbackFor(controller).also { callbacks[pkg] = it; controller.registerCallback(it) }
             }
             emitMedia(controller)
         }
@@ -78,6 +82,10 @@ class IslandNotificationListener : NotificationListenerService() {
 
     private fun runControl(app: String, action: String): Boolean {
         val controller = controllers[app] ?: return false
+        if (action.startsWith("seek:")) {
+            action.removePrefix("seek:").toLongOrNull()?.let { seek(controller, it) }
+            return true
+        }
         when (action) {
             "previous" -> previous(controller)
             "play_pause" -> playPause(controller)
@@ -96,6 +104,8 @@ class IslandNotificationListener : NotificationListenerService() {
             emit("call", "id" to sbn.key, "title" to title, "state" to if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) "ACTIVE" else "RINGING")
             return
         }
+        // Las notificaciones de reproductores (Spotify, YouTube…) ya llegan como sesión multimedia.
+        if (extras.containsKey(Notification.EXTRA_MEDIA_SESSION) || n.category == Notification.CATEGORY_TRANSPORT) return
         val progress = extras.getInt(Notification.EXTRA_PROGRESS, -1)
         if (progress >= 0) {
             val max = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
@@ -118,7 +128,8 @@ class IslandNotificationListener : NotificationListenerService() {
     }
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
-        controllers.values.forEach { runCatching { it.unregisterCallback(callback) } }
+        controllers.forEach { (pkg, controller) -> callbacks[pkg]?.let { runCatching { controller.unregisterCallback(it) } } }
+        callbacks.clear()
         controllers.clear()
         runCatching { getSystemService(android.media.session.MediaSessionManager::class.java).removeOnActiveSessionsChangedListener(sessionsListener) }
         if (instance === this) instance = null
@@ -126,9 +137,14 @@ class IslandNotificationListener : NotificationListenerService() {
     }
 
     private fun emitMedia(controller: MediaController) {
-        val metadata = controller.metadata ?: return
         val state = controller.playbackState
-        emit("media", "app" to controller.packageName, "title" to metadata.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty(), "artist" to metadata.getString(MediaMetadata.METADATA_KEY_ARTIST), "playing" to (state?.state == PlaybackState.STATE_PLAYING), "position" to (state?.position ?: 0L), "duration" to (metadata.getLong(MediaMetadata.METADATA_KEY_DURATION)))
+        // Entre un vídeo y otro la sesión pasa por NONE/STOPPED: no se descarta, se mantiene la tarjeta y se actualiza.
+        val metadata = controller.metadata ?: return
+        fun text(vararg keys: String) = keys.firstNotNullOfOrNull { key -> metadata.getString(key)?.takeIf { it.isNotBlank() } }
+        val title = text(MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_DISPLAY_TITLE, MediaMetadata.METADATA_KEY_ALBUM).orEmpty()
+        val artist = text(MediaMetadata.METADATA_KEY_ARTIST, MediaMetadata.METADATA_KEY_ALBUM_ARTIST, MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, MediaMetadata.METADATA_KEY_AUTHOR)
+        if (title.isEmpty()) return
+        emit("media", "app" to controller.packageName, "title" to title, "artist" to artist, "playing" to (state?.state in listOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING, PlaybackState.STATE_CONNECTING)), "position" to (state?.position ?: 0L), "duration" to (metadata.getLong(MediaMetadata.METADATA_KEY_DURATION)))
     }
 
     /** Controles disponibles para enlazar desde la interfaz multimedia. */

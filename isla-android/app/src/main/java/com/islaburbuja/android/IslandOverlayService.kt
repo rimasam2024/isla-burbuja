@@ -100,7 +100,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
             setContent {
                 IslandTheme(config) {
                     val placement = currentPlacement()
-                    val (sizeW, sizeH) = islandSizeDp(placement.widthDp, placement.heightDp, snapshot?.mode == IslandMode.EXPANDED)
+                    val (sizeW, sizeH) = islandSizeDp(placement.widthDp, placement.heightDp, snapshot?.mode == IslandMode.EXPANDED, snapshot?.tabs?.size ?: 0)
                     IslandShape(
                         style = config.android.style,
                         mode = snapshot?.mode ?: IslandMode.IDLE,
@@ -113,15 +113,24 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
                         onMediaAction = { app, action -> IslandNotificationListener.mediaControl(app, action) },
                         onReply = { id, text -> IslandNotificationListener.replyTo(id, text) },
                         onFocusable = ::setFocusable,
+                        onGesture = ::performGesture,
+                        tabs = tabItems(),
+                        onSelectTab = { updateSnapshot(engine.select(it, System.currentTimeMillis().toULong())) },
+                        onUtility = ::performUtility,
+                        onStepTab = { next -> updateSnapshot(engine.input(if (next) UserInput.NEXT else UserInput.PREVIOUS, System.currentTimeMillis().toULong())) },
                     )
                 }
             }
         }
         layout = WindowManager.LayoutParams(
             1, 1, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL }
+        composeView.setOnTouchListener { _, event ->
+            if (event.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE) collapseFromOutside()
+            false
+        }
         ContextCompat.registerReceiver(this, receiver, IntentFilter().apply {
             addAction(ConfigStore.ACTION_CONFIG_CHANGED)
             addAction(ACTION_DEMO)
@@ -136,9 +145,11 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
         }
         lifecycleRegistry.currentState = Lifecycle.State.STARTED
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
+        lockGuard = LockScreenGuard(this, composeView).also { it.start() }
         render()
     }
 
+    private var lockGuard: LockScreenGuard? = null
     private var cutoutCenterX = 0
     private var cutoutCenterY = 0
 
@@ -168,13 +179,109 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
         }
     }
 
+    private fun appLabel(pkg: String): String = runCatching {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+    }.getOrElse { pkg.substringAfterLast('.') }
+
+    /** Pestañas de las fuentes activas, con el nombre legible de cada aplicación. */
+    private fun tabItems(): List<TabItem> = snapshot?.tabs.orEmpty().map { tab ->
+        val label = if ('.' in tab.label) appLabel(tab.label) else tab.label
+        val glyph = when {
+            tab.id.startsWith("media:") -> "\u266B"
+            tab.slot.name == "CALL" -> "\u260E"
+            tab.slot.name == "PROGRESS" -> "\u2193"
+            tab.slot.name == "SYSTEM" -> "\u26A1"
+            else -> "\u25CF"
+        }
+        TabItem(tab.id, label, glyph, tab.selected)
+    }
+
+    /** Ejecuta la acción que la configuración asigna al gesto (`tap`, `double_tap`, `swipe_left`…). */
+    private fun performGesture(gesture: String) {
+        // Desplegada y con varias pestañas, deslizar a los lados cambia de pestaña.
+        if (snapshot?.mode == IslandMode.EXPANDED && (snapshot?.tabs?.size ?: 0) > 1 && (gesture == "swipe_left" || gesture == "swipe_right")) {
+            updateSnapshot(engine.input(if (gesture == "swipe_left") UserInput.NEXT else UserInput.PREVIOUS, System.currentTimeMillis().toULong()))
+            return
+        }
+        val g = config.android.gestures
+        val action = when (gesture) {
+            "tap" -> g.tap
+            "double_tap" -> g.doubleTap
+            "long_press" -> g.longPress
+            "swipe_left" -> g.swipeLeft
+            "swipe_right" -> g.swipeRight
+            "swipe_down" -> g.swipeDown
+            else -> "none"
+        }
+        val now = System.currentTimeMillis().toULong()
+        val media = snapshot?.current?.event as? IslandEvent.Media
+        when (action) {
+            // Replegada se despliega; desplegada abre la aplicación de la que viene la tarjeta.
+            "expand" -> if (snapshot?.mode == IslandMode.EXPANDED) openOrigin() else updateSnapshot(engine.input(UserInput.TAP, now))
+            "dismiss" -> updateSnapshot(engine.input(UserInput.DISMISS, now))
+            "media_play_pause" -> media?.let { IslandNotificationListener.mediaControl(it.app, "play_pause") }
+            "media_next" -> media?.let { IslandNotificationListener.mediaControl(it.app, "next") }
+            "media_previous" -> media?.let { IslandNotificationListener.mediaControl(it.app, "previous") }
+            "open_controls" -> UtilitiesActivity.open(this, UtilitiesActivity.TAB_CONTROLS)
+            "open_launcher" -> UtilitiesActivity.open(this, UtilitiesActivity.TAB_LAUNCHER)
+            "open_qr" -> UtilitiesActivity.open(this, UtilitiesActivity.TAB_QR)
+            "scroll_to_top" -> scrollToTop()
+        }
+    }
+
+    /** Accesos fijos de la barra inferior de la isla. */
+    private fun performUtility(id: String) {
+        when (id) {
+            "torch" -> if (SystemControls.torchSupported(this)) SystemControls.setTorch(this, !SystemControls.isTorchOn())
+            "scan_qr" -> UtilitiesActivity.open(this, UtilitiesActivity.TAB_QR, scan = true)
+            "open_controls" -> UtilitiesActivity.open(this, UtilitiesActivity.TAB_CONTROLS)
+            "open_launcher" -> UtilitiesActivity.open(this, UtilitiesActivity.TAB_LAUNCHER)
+        }
+    }
+
+    /** Abre la aplicación que originó la tarjeta actual (reproductor o notificación). */
+    private fun openOrigin() {
+        val pkg = when (val event = snapshot?.current?.event) {
+            is IslandEvent.Media -> event.app
+            is IslandEvent.Notification -> event.app
+            is IslandEvent.Call -> getSystemService(android.telecom.TelecomManager::class.java)?.defaultDialerPackage
+            else -> null
+        } ?: return
+        packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    /** Un toque o deslizamiento fuera de la isla desplegada la repliega. */
+    private fun collapseFromOutside() {
+        if (snapshot?.mode == IslandMode.EXPANDED) updateSnapshot(engine.input(UserInput.COLLAPSE, System.currentTimeMillis().toULong()))
+    }
+
+    /** Sube la primera lista desplazable de la ventana activa hasta el principio. */
+    private fun scrollToTop() {
+        val root = rootInActiveWindow ?: return
+        val queue = ArrayDeque(listOf(root))
+        var target: android.view.accessibility.AccessibilityNodeInfo? = null
+        while (queue.isNotEmpty() && target == null) {
+            val node = queue.removeFirst()
+            if (node.isScrollable) target = node else for (i in 0 until node.childCount) node.getChild(i)?.let(queue::addLast)
+        }
+        val list = target ?: return
+        var steps = 0
+        val step = object : Runnable {
+            override fun run() {
+                val moved = list.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+                if (moved && ++steps < 60) handler.postDelayed(this, 40)
+            }
+        }
+        step.run()
+    }
+
     private fun currentPlacement() = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) config.android.landscape else config.android.portrait
 
     private fun placeWindow() {
         if (!::layout.isInitialized || !shown) return
         val p = currentPlacement()
         val density = resources.displayMetrics.density
-        val (w, h) = islandSizeDp(p.widthDp, p.heightDp, snapshot?.mode == IslandMode.EXPANDED)
+        val (w, h) = islandSizeDp(p.widthDp, p.heightDp, snapshot?.mode == IslandMode.EXPANDED, snapshot?.tabs?.size ?: 0)
         layout.width = (w * density).toInt().coerceAtLeast(1)
         layout.height = (h * density).toInt().coerceAtLeast(1)
         layout.x = (cutoutCenterX - resources.displayMetrics.widthPixels / 2 + p.offsetXDp * density).toInt()
@@ -210,6 +317,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
     override fun onDestroy() {
         connected = false
         handler.removeCallbacks(timer)
+        lockGuard?.stop()
         runCatching { unregisterReceiver(receiver) }
         if (::composeView.isInitialized && shown) windowManager.removeView(composeView)
         shown = false

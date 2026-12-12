@@ -58,9 +58,92 @@
     if (app && artworks[app] === undefined && !asked.has(app)) { asked.add(app); loadArtworks(); }
   });
 
+  // Tarjeta de controles: sliders de volumen y brillo (valores 0..1; null = el SO no lo expone).
+  let controls = $derived(icon === "provider" && card.provider === "controls");
+  let levels = $state<{ volume: number | null; brightness: number | null }>({ volume: null, brightness: null });
+  $effect(() => { if (controls) void invoke<typeof levels>("get_levels").then((value) => levels = value); });
+  const controlRows = [["brightness", "☀", "Brillo"], ["volume", "🔊", "Volumen"]] as const;
+  // Lanzador y portapapeles: listas con buscador, abiertas con Ctrl+Alt+L y Ctrl+Alt+V.
+  let launcher = $derived(icon === "provider" && card.provider === "launcher");
+  let clipboard = $derived(icon === "provider" && card.provider === "clipboard");
+  type LaunchEntry = { id: string; name: string; target: string };
+  type ClipEntry = { id: number; text: string; pinned: boolean };
+  let query = $state("");
+  let launchItems = $state<LaunchEntry[]>([]);
+  let clipItems = $state<ClipEntry[]>([]);
+  let toolMessage = $state("");
+  let adding = $state(false);
+  let newName = $state("");
+  let newTarget = $state("");
+  let settings = $derived(icon === "provider" && card.provider === "settings");
+  type Config = { desktop: { shortcuts: Record<string, string> } } & Record<string, unknown>;
+  let cfg = $state<Config | null>(null);
+  let capturing = $state<string | null>(null);
+  const shortcutRows = [["controls", "Controles"], ["launcher", "Lanzador"], ["clipboard", "Portapapeles"], ["settings", "Ajustes"]] as const;
+  $effect(() => { if (settings) { toolMessage = ""; capturing = null; void invoke<Config>("get_config").then((value) => cfg = value).catch(() => {}); } });
+  const keyNames: Record<string, string> = { Escape: "", Backquote: "`", Minus: "-", Equal: "=", Comma: ",", Period: ".", Slash: "/" };
+  async function captureShortcut(event: KeyboardEvent, name: string) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === "Escape") { capturing = null; return; }
+    if (["Control", "Alt", "Shift", "Meta"].includes(event.key) || !cfg) return;
+    const mods = [event.ctrlKey && "ctrl", event.altKey && "alt", event.shiftKey && "shift", event.metaKey && "super"].filter(Boolean);
+    const code = event.code;
+    const key = code.startsWith("Key") ? code.slice(3).toLowerCase() : code.startsWith("Digit") ? code.slice(5) : (keyNames[code] ?? code.toLowerCase());
+    if (!mods.length || !key) { toolMessage = "Usa al menos un modificador (Ctrl, Alt…)"; return; }
+    const next = { ...cfg, desktop: { ...cfg.desktop, shortcuts: { ...cfg.desktop.shortcuts, [name]: [...mods, key].join("+") } } };
+    capturing = null;
+    try { cfg = await invoke<Config>("set_config", { config: next }); toolMessage = "Atajo guardado"; } catch (error) { toolMessage = String(error); }
+  }
+  async function exportConfig() {
+    try { toolMessage = (await invoke<boolean>("export_config")) ? "Configuración exportada" : ""; } catch (error) { toolMessage = String(error); }
+  }
+  async function importConfig() {
+    try {
+      const value = await invoke<Config | null>("import_config");
+      if (value) { cfg = value; toolMessage = "Configuración importada"; }
+    } catch (error) { toolMessage = String(error); }
+  }
+  async function browseTarget() {
+    const path = await invoke<string | null>("pick_launch_file").catch(() => null);
+    if (path) {
+      newTarget = path;
+      if (!newName.trim()) newName = (path.split(/[\\/]/).pop() ?? "").replace(/\.[^.]+$/, "");
+    }
+  }
+  async function refreshTools() {
+    if (launcher) launchItems = (await invoke<LaunchEntry[]>("launcher_list", { query }).catch(() => []));
+    if (clipboard) clipItems = (await invoke<ClipEntry[]>("clipboard_list", { query }).catch(() => []));
+  }
+  $effect(() => { if (launcher || clipboard) { query = ""; toolMessage = ""; adding = false; } });
+  $effect(() => { query; if (launcher || clipboard) void refreshTools(); });
+  async function toolAction(command: string, args: Record<string, unknown>, done = "") {
+    toolMessage = "";
+    try { await invoke(command, args); toolMessage = done; } catch (error) { toolMessage = String(error); }
+    await refreshTools();
+  }
+  async function addLaunch() {
+    await toolAction("launcher_add", { name: newName, target: newTarget });
+    if (!toolMessage) { adding = false; newName = ""; newTarget = ""; }
+  }
+  let appVolumes = $state<{ name: string; volume: number }[]>([]);
+  $effect(() => { if (controls) void invoke<typeof appVolumes>("get_app_volumes").then((apps) => appVolumes = apps).catch(() => {}); });
+  function setAppVolume(name: string, value: number) {
+    const app = appVolumes.find((a) => a.name === name);
+    if (app) app.volume = value;
+    void invoke("set_app_volume", { name, value }).catch(() => {});
+  }
+  function setLevel(kind: "volume" | "brightness", value: number) {
+    levels[kind] = value;
+    void invoke("set_level", { kind, value }).catch(() => {});
+  }
+
   function clock(ms: number) {
     const total = Math.floor(ms / 1000);
-    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const seconds = String(total % 60).padStart(2, "0");
+    return hours > 0 ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}` : `${minutes}:${seconds}`;
   }
   function control(event: Event, action: string, positionMs?: number) {
     event.stopPropagation();
@@ -82,6 +165,7 @@
     let disposed = false;
     const keep = (stop: () => void) => (disposed ? stop() : stops.push(stop));
     listen<Snapshot>("island://snapshot", (event) => snapshot = event.payload).then(keep);
+    listen("island://clipboard", () => { if (clipboard) void refreshTools(); }).then(keep);
     listen<{ app: string; art: string | null }>("island://artwork", (event) => artworks[event.payload.app] = event.payload.art).then(keep);
     listen<string>("island://theme", (event) => themeStyle.textContent = event.payload).then(keep);
     invoke<string>("get_theme").then((value) => themeStyle.textContent = value);
@@ -149,6 +233,51 @@
             <span class="time">{duration > 0 ? clock(duration) : "--:--"}</span>
           </div>
         </div>
+      {:else if controls}
+        <div class="content sliders" onclick={(e) => e.stopPropagation()} onkeydown={() => {}} role="presentation">
+          {#each controlRows as [kind, glyph, label]}
+            <label class="slider-row"><span aria-hidden="true">{glyph}</span>
+              {#if levels[kind] === null}<span class="na">{label} no disponible</span>
+              {:else}<input type="range" min="0" max="1" step="0.01" aria-label={label} value={levels[kind]} oninput={(e) => setLevel(kind, e.currentTarget.valueAsNumber)} /><span class="pct">{Math.round((levels[kind] ?? 0) * 100)}</span>{/if}
+            </label>
+          {/each}
+          {#each appVolumes as app (app.name)}
+            <label class="slider-row app-row"><span class="app-name" title={app.name}>{app.name}</span>
+              <input type="range" min="0" max="1" step="0.01" aria-label={`Volumen de ${app.name}`} value={app.volume} oninput={(e) => setAppVolume(app.name, e.currentTarget.valueAsNumber)} /><span class="pct">{Math.round(app.volume * 100)}</span>
+            </label>
+          {/each}
+        </div>
+      {:else if launcher}
+        <div class="content tool" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="presentation">
+          <input class="search" placeholder="Buscar programa o script…" aria-label="Buscar en el lanzador" bind:value={query} />
+          {#each launchItems as item (item.id)}
+            <div class="tool-row"><button class="tool-main" title={item.target} onclick={() => toolAction("launcher_launch", { id: item.id })}>{item.name}</button><button class="tool-x" aria-label={`Quitar ${item.name}`} onclick={() => toolAction("launcher_remove", { id: item.id })}>✕</button></div>
+          {:else}<span class="na">{query ? "Sin resultados" : "Aún no hay entradas"}</span>{/each}
+          {#if adding}
+            <input class="search" placeholder="Nombre" aria-label="Nombre" bind:value={newName} />
+            <div class="tool-row"><button class="tool-main" title={newTarget} onclick={browseTarget}>{newTarget || "Examinar…"}</button></div>
+            <div class="tool-row"><button class="tool-main" onclick={addLaunch}>Guardar</button><button class="tool-x" aria-label="Cancelar" onclick={() => adding = false}>✕</button></div>
+          {:else}<button class="tool-add" onclick={() => adding = true}>＋ Añadir</button>{/if}
+          {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
+        </div>
+      {:else if settings}
+        <div class="content tool" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="presentation">
+          {#each shortcutRows as [name, label]}
+            <div class="tool-row"><span class="app-name">{label}</span>
+              <button class="tool-main" onclick={() => { capturing = name; toolMessage = ""; }} onkeydown={(e) => capturing === name && void captureShortcut(e, name)} onblur={() => { if (capturing === name) capturing = null; }}>{capturing === name ? "Pulsa el atajo… (Esc cancela)" : (cfg?.desktop.shortcuts[name] ?? "…")}</button></div>
+          {/each}
+          <div class="tool-row"><button class="tool-main" onclick={exportConfig}>Exportar configuración</button><button class="tool-main" onclick={importConfig}>Importar</button></div>
+          {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
+        </div>
+      {:else if clipboard}
+        <div class="content tool" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="presentation">
+          <input class="search" placeholder="Buscar en el historial…" aria-label="Buscar en el portapapeles" bind:value={query} />
+          {#each clipItems as item (item.id)}
+            <div class="tool-row"><button class="tool-main" title={item.text} onclick={() => toolAction("clipboard_copy", { id: item.id }, "Copiado")}>{item.pinned ? "📌 " : ""}{item.text.replace(/\s+/g, " ").slice(0, 60)}</button><button class="tool-x" aria-label="Fijar" onclick={() => toolAction("clipboard_pin", { id: item.id })}>📌</button><button class="tool-x" aria-label="Quitar" onclick={() => toolAction("clipboard_remove", { id: item.id })}>✕</button></div>
+          {:else}<span class="na">{query ? "Sin resultados" : "El historial está vacío"}</span>{/each}
+          <button class="tool-add" onclick={() => toolAction("clipboard_clear", {})}>Vaciar (conserva fijados)</button>
+          {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
+        </div>
       {:else}
       <div class="icon large">{icon === "call" ? "☎" : icon === "notification" ? "●" : "↗"}</div>
       <div class="content"><p class="eyebrow">{icon === "call" ? "LLAMADA" : icon === "notification" ? "NOTIFICACIÓN" : icon === "system" ? "SISTEMA" : icon === "provider" ? String(card.provider ?? "PROVEEDOR").toLocaleUpperCase("es") : "EN CURSO"}</p><h1>{title}</h1><p class="subtitle">{subtitle}</p>
@@ -204,6 +333,19 @@
   .transport button:hover { background: var(--ib-color-surface-container-highest); }
   .transport .main { background: var(--ib-color-primary); color: var(--ib-color-on-primary); }
   .time { min-width: 40px; text-align: center; color: var(--ib-color-on-surface-variant); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .sliders { gap: 10px; }
+  .slider-row { display: flex; align-items: center; gap: 12px; font-size: 16px; }
+  .slider-row input { flex: 1; min-width: 0; accent-color: var(--ib-color-primary); cursor: pointer; }
+  .pct { min-width: 30px; text-align: right; color: var(--ib-color-on-surface-variant); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .app-name { width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--ib-color-on-surface-variant); }
+  /* Todas las tarjetas miden lo mismo: lo que no cabe se desplaza con la rueda o la barra. */
+  .tool, .sliders { justify-content: flex-start; max-height: 112px; overflow-y: auto; padding-right: 6px; scrollbar-width: thin; scrollbar-color: var(--ib-color-primary) transparent; }
+  .tool { gap: 6px; }
+  .search { width: 100%; box-sizing: border-box; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--ib-color-outline, #888); background: transparent; color: inherit; font-size: 13px; }
+  .tool-row { display: flex; gap: 4px; align-items: center; }
+  .tool-main { flex: 1; min-width: 0; text-align: left; padding: 5px 10px; border-radius: 10px; border: 0; background: color-mix(in srgb, var(--ib-color-primary) 18%, transparent); color: inherit; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+  .tool-x, .tool-add { border: 0; background: transparent; color: var(--ib-color-on-surface-variant); font-size: 12px; cursor: pointer; padding: 4px 6px; }
+  .na { color: var(--ib-color-on-surface-variant); font-size: 13px; }
   .tabs { position: absolute; top: 6px; left: 50%; max-width: 392px; transform: translateX(-50%); display: flex; align-items: stretch; gap: 3px; padding: 3px; border-radius: 20px; background: var(--ib-color-surface-container-highest); }
   .tab { flex: 1 1 auto; min-width: 44px; max-width: 120px; height: 32px; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 12px; border: 0; border-radius: 16px; background: transparent; color: var(--ib-color-on-surface-variant); font-size: 12px; cursor: pointer; }
   .tab:hover { color: var(--ib-color-on-surface); background: color-mix(in srgb, var(--ib-color-primary) 14%, transparent); }

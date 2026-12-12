@@ -71,6 +71,8 @@ class FallbackOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwne
         }
     }
 
+    private var lockGuard: LockScreenGuard? = null
+
     override fun onCreate() {
         super.onCreate()
         savedController.performAttach()
@@ -103,6 +105,7 @@ class FallbackOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwne
         ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL }
         ContextCompat.registerReceiver(this, receiver, IntentFilter().apply { addAction(ConfigStore.ACTION_CONFIG_CHANGED); addAction(IslandOverlayService.ACTION_DEMO) }, ContextCompat.RECEIVER_NOT_EXPORTED)
         manager.addView(view, params)
+        lockGuard = LockScreenGuard(this, view).also { it.start() }
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         view.setOnApplyWindowInsetsListener { _, insets ->
@@ -145,6 +148,7 @@ class FallbackOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwne
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onDestroy() {
         handler.removeCallbacks(timer)
+        lockGuard?.stop()
         runCatching { unregisterReceiver(receiver); manager.removeView(view) }
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
