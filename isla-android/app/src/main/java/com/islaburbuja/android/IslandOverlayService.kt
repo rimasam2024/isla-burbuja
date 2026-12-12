@@ -136,9 +136,11 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
         }
         lifecycleRegistry.currentState = Lifecycle.State.STARTED
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
+        lockGuard = LockScreenGuard(this, composeView).also { it.start() }
         render()
     }
 
+    private var lockGuard: LockScreenGuard? = null
     private var cutoutCenterX = 0
     private var cutoutCenterY = 0
 
@@ -210,6 +212,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
     override fun onDestroy() {
         connected = false
         handler.removeCallbacks(timer)
+        lockGuard?.stop()
         runCatching { unregisterReceiver(receiver) }
         if (::composeView.isInitialized && shown) windowManager.removeView(composeView)
         shown = false
