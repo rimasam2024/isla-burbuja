@@ -24,4 +24,4 @@ serde_json = "1"
 isla-core = { version = "0.0.1", path = "../../isla-core" }
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.101.0", features = ["Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }
+windows = { version = "0.101.0", features = ["Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_System_WinRT", "Foundation", "UI", "UI_ViewManagement"] }

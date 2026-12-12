@@ -3,87 +3,71 @@
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
 
-  let expanded = $state(false);
-  let title = $state("Cargando...");
-  let artist = $state("");
+  type Snapshot = { mode: "idle" | "mini" | "compact" | "expanded"; current: { event: Record<string, unknown> } | null; queued: number };
+  let snapshot = $state<Snapshot>({ mode: "idle", current: null, queued: 0 });
+  let themeStyle: HTMLStyleElement;
+  let icon = $derived(String(snapshot.current?.event.type ?? "media"));
+  let card = $derived((snapshot.current?.event.card as Record<string, unknown> | undefined) ?? {});
+  let title = $derived(String(snapshot.current?.event.title ?? snapshot.current?.event.label ?? snapshot.current?.event.caller ?? card.title ?? (icon === "system" ? "Aviso del sistema" : "Isla Burbuja")));
+  let subtitle = $derived(String(snapshot.current?.event.artist ?? snapshot.current?.event.body ?? snapshot.current?.event.app ?? card.subtitle ?? card.provider ?? ""));
+  let progress = $derived(Number(snapshot.current?.event.fraction ?? 0));
 
   onMount(() => {
-    let unlisten: (() => void) | undefined;
-    listen<{ inside: boolean }>("island://hover", (event) => {
-      expanded = event.payload.inside;
-    }).then((stop) => (unlisten = stop));
-
-    invoke<string>("demo_event").then((json) => {
-      const envelope = JSON.parse(json);
-      title = envelope.event.title;
-      artist = envelope.event.artist ?? "";
-    }).catch(() => {
-      title = "No se pudo cargar la demo";
-    });
-    return () => unlisten?.();
+    themeStyle = document.createElement("style");
+    document.head.append(themeStyle);
+    const stops: Array<() => void> = [];
+    listen<Snapshot>("island://snapshot", (event) => snapshot = event.payload).then((stop) => stops.push(stop));
+    listen<string>("island://theme", (event) => themeStyle.textContent = event.payload).then((stop) => stops.push(stop));
+    invoke<string>("get_theme").then((value) => themeStyle.textContent = value);
+    invoke<Snapshot>("get_snapshot").then((value) => snapshot = value);
+    invoke("push_demo_event", { kind: "media" }).then((value) => snapshot = value as Snapshot);
+    return () => { stops.forEach((stop) => stop()); themeStyle.remove(); };
   });
+
+  function send(input: string) { void invoke("island_input", { input }).then((value) => snapshot = value as Snapshot); }
 </script>
 
-<svelte:head>
-  <title>Isla Burbuja</title>
-</svelte:head>
+<svelte:head><title>Isla Burbuja</title></svelte:head>
 
-<main class:expanded>
-  <div class="pill" aria-label="Isla Burbuja"></div>
-  <section class="card" aria-hidden={!expanded}>
-    <div class="art" aria-hidden="true">♫</div>
-    <div class="track">
-      <p class="eyebrow">REPRODUCIENDO AHORA</p>
-      <h1>{title}</h1>
-      <p class="artist">{artist}</p>
-    </div>
-    <div class="equalizer" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-  </section>
-</main>
+<div class="island" class:expanded={snapshot.mode === "expanded"} class:compact={snapshot.mode === "compact"} class:mini={snapshot.mode === "mini"} onmouseenter={() => send("hover_enter")} onmouseleave={() => send("hover_leave")} onclick={() => send("tap")} onkeydown={(event) => event.key === "Enter" && send("tap")} tabindex="0" role="button" aria-label="Isla Burbuja" aria-live="polite">
+  <div class="capsule" aria-hidden="true"><span></span></div>
+  {#if snapshot.mode === "mini"}<div class="indicator" aria-label="Hay contenido activo"></div>{/if}
+  {#if snapshot.current && snapshot.mode === "compact"}
+    <div class="compact-content"><span class="icon">{icon === "media" ? "♫" : icon === "call" ? "☎" : "●"}</span><span>{title}</span></div>
+  {/if}
+  {#if snapshot.current && snapshot.mode === "expanded"}
+    <section class="card">
+      <div class="icon large">{icon === "media" ? "♫" : icon === "call" ? "☎" : icon === "notification" ? "●" : "↗"}</div>
+      <div class="content"><p class="eyebrow">{icon === "media" ? "REPRODUCIENDO" : icon === "call" ? "LLAMADA" : icon === "notification" ? "NOTIFICACIÓN" : icon === "system" ? "SISTEMA" : icon === "provider" ? String(card.provider ?? "PROVEEDOR").toLocaleUpperCase("es") : "EN CURSO"}</p><h1>{title}</h1><p class="subtitle">{subtitle}</p>
+        {#if icon === "progress" || card.progress !== undefined}<div class="progress"><span style={`transform: scaleX(${Math.max(0, Math.min(1, Number(card.progress ?? progress)))})`}></span></div>{/if}
+      </div>
+      {#if snapshot.queued > 0}<span class="queued">+{snapshot.queued}</span>{/if}
+    </section>
+  {/if}
+</div>
 
 <style>
   :global(*) { box-sizing: border-box; }
-  :global(html, body) {
-    width: 420px; height: 160px; margin: 0; overflow: hidden;
-    background: transparent !important; color: #fff;
-    font-family: Inter, ui-sans-serif, system-ui, sans-serif;
-  }
+  :global(html, body) { width: 420px; height: 160px; margin: 0; overflow: hidden; background: transparent !important; color: var(--ib-color-on-surface); font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
   :global(body) { user-select: none; }
-  main {
-    position: relative; width: 420px; height: 160px; margin: 0 auto;
-    display: flex; justify-content: center; align-items: flex-start;
-  }
-  .pill {
-    position: absolute; z-index: 2; top: 0; width: 180px; height: 36px;
-    background: #050505; border-radius: 0 0 20px 20px;
-    transition: opacity 240ms ease;
-  }
-  .card {
-    position: absolute; top: 0; left: 10px; width: 400px; height: 140px;
-    display: flex; align-items: center; gap: 18px; padding: 48px 24px 18px;
-    background: #111; border: 1px solid #292929; border-radius: 0 0 28px 28px;
-    box-shadow: 0 16px 38px #0005;
-    opacity: 0; transform: translateY(-10px) scale(.96); transform-origin: top center;
-    transition: transform 420ms cubic-bezier(.2, .85, .25, 1.18), opacity 180ms ease;
-    pointer-events: none;
-  }
+  .island { position: relative; width: 420px; height: 160px; margin: 0 auto; display: flex; justify-content: center; align-items: flex-start; contain: layout paint; }
+  .capsule { position: absolute; z-index: 2; top: 0; width: 180px; height: 36px; border-radius: 0 0 20px 20px; background: var(--ib-color-surface-container-highest); transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
+  .capsule span { display: block; width: 32px; height: 4px; margin: 8px auto; border-radius: 10px; background: var(--ib-color-primary); }
+  .card { position: absolute; top: 0; left: 10px; width: 400px; height: 140px; display: flex; align-items: center; gap: 18px; padding: 48px 24px 18px; background: var(--ib-color-surface-container); border: 1px solid var(--ib-color-outline-variant); border-radius: 0 0 28px 28px; box-shadow: 0 16px 38px color-mix(in srgb, var(--ib-color-shadow) 30%, transparent); opacity: 0; transform: translateY(-12px) scale(.96); transform-origin: top center; transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
   .expanded .card { opacity: 1; transform: translateY(0) scale(1); }
-  .expanded .pill { opacity: 0; }
-  .art {
-    width: 66px; height: 66px; flex: 0 0 66px; display: grid; place-items: center;
-    border-radius: 18px; background: linear-gradient(140deg, #f8b65b, #b44b68 55%, #30254f);
-    font-size: 34px; color: #fff;
-  }
-  .track { min-width: 0; }
-  .eyebrow { margin: 0 0 7px; color: #9a9a9a; font-size: 9px; letter-spacing: .16em; font-weight: 700; }
+  .expanded .capsule { opacity: 0; transform: translateY(-8px); }
+  .compact .capsule, .mini .capsule { opacity: 0; transform: translateY(-8px); }
+  .compact-content { display: flex; align-items: center; gap: 10px; max-width: 290px; margin-top: 6px; padding: 9px 18px; border-radius: 0 0 18px 18px; background: var(--ib-color-surface-container); color: var(--ib-color-on-surface); }
+  .compact-content > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .indicator { position: absolute; top: 8px; width: 36px; height: 8px; border-radius: 9px; background: var(--ib-color-primary); }
+  .icon { width: 28px; height: 28px; flex: 0 0 auto; display: grid; place-items: center; color: var(--ib-color-on-primary-container); background: var(--ib-color-primary-container); border-radius: 50%; }
+  .large { width: 64px; height: 64px; font-size: 30px; border-radius: 18px; }
+  .content { min-width: 0; flex: 1; }
+  .eyebrow { margin: 0 0 7px; color: var(--ib-color-primary); font-size: 9px; letter-spacing: .16em; font-weight: 700; }
   h1 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 20px; letter-spacing: -.03em; }
-  .artist { margin: 4px 0 0; color: #aaa; font-size: 13px; }
-  .equalizer { display: flex; align-items: center; gap: 3px; height: 26px; margin-left: auto; }
-  .equalizer i { width: 3px; border-radius: 4px; background: #9c78ff; animation: pulse 650ms ease-in-out infinite alternate; }
-  .equalizer i:nth-child(1) { height: 9px; }
-  .equalizer i:nth-child(2) { height: 20px; animation-delay: 150ms; }
-  .equalizer i:nth-child(3) { height: 14px; animation-delay: 300ms; }
-  .equalizer i:nth-child(4) { height: 23px; animation-delay: 450ms; }
-  @keyframes pulse { to { transform: scaleY(.42); opacity: .6; } }
-  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+  .subtitle { margin: 4px 0 0; color: var(--ib-color-on-surface-variant); font-size: 13px; }
+  .progress { height: 4px; margin-top: 10px; overflow: hidden; border-radius: 4px; background: var(--ib-color-surface-container-highest); }
+  .progress span { display: block; width: 100%; height: 100%; transform-origin: left center; background: var(--ib-color-primary); }
+  .queued { color: var(--ib-color-on-surface-variant); }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; } }
 </style>
