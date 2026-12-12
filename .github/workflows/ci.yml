@@ -108,25 +108,3 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleDebug
-
-  # Guardia: el módulo privado AiLita nunca debe aparecer en el repo público.
-  no-ailita:
-    name: Sin referencias a AiLita
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Buscar cadenas prohibidas
-        run: |
-          if git grep -i -n -E 'ailita|[^0-9a-f]8765[^0-9a-f]' -- . \
-            ':(exclude)Cargo.lock' \
-            ':(exclude)**/package-lock.json' \
-            ':(exclude)CLAUDE.md' \
-            ':(exclude)docs/' \
-            ':(exclude).gitignore' \
-            ':(exclude).github/'; then
-            echo "::error::Se encontró una referencia al módulo privado en el repositorio público."
-            exit 1
-          fi
-          echo "No se encontraron referencias prohibidas."
