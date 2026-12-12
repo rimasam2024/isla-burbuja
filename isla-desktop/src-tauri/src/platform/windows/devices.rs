@@ -112,6 +112,12 @@ fn watch(
 
 pub fn start(app: tauri::AppHandle) {
     thread::spawn(move || {
+        // Idempotente: si el hilo ya estaba inicializado, solo devuelve un aviso.
+        let _ = unsafe {
+            windows::Win32::System::WinRT::RoInitialize(
+                windows::Win32::System::WinRT::RO_INIT_MULTITHREADED,
+            )
+        };
         let Ok(_bluetooth) = watch(app.clone(), SystemKind::Bluetooth, BLUETOOTH_AQS) else {
             return;
         };

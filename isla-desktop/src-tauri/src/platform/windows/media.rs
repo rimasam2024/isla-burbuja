@@ -200,7 +200,7 @@ fn refresh(app: &tauri::AppHandle, with_artwork: bool) {
             && *k == key
         {
             let expected = if playing {
-                pos + now.duration_since(*at).as_millis() as u64
+                pos.saturating_add(now.duration_since(*at).as_millis() as u64)
             } else {
                 *pos
             };
@@ -245,7 +245,7 @@ fn elapsed_since_ms(updated_filetime: i64) -> u64 {
         .map(|d| (d.as_nanos() / 100) as i64)
         .unwrap_or(0)
         + FILETIME_UNIX_OFFSET;
-    ((now - updated_filetime).max(0) / 10_000) as u64
+    (now.saturating_sub(updated_filetime).max(0) / 10_000) as u64
 }
 
 /// Convierte la carátula en una URL `data:` lista para un `<img>`.
@@ -285,6 +285,7 @@ pub fn control(action: &str, seek_ms: Option<u64>) -> Result<(), String> {
     let session = current_session().ok_or("No hay ninguna sesión multimedia activa")?;
     let action = action.to_owned();
     std::thread::spawn(move || {
+        let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
         let _ = match action.as_str() {
             "play_pause" => session.TryTogglePlayPauseAsync().and_then(|o| o.join()),
             "next" => session.TrySkipNextAsync().and_then(|o| o.join()),

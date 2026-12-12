@@ -52,12 +52,14 @@
     themeStyle = document.createElement("style");
     document.head.append(themeStyle);
     const stops: Array<() => void> = [];
-    listen<Snapshot>("island://snapshot", (event) => snapshot = event.payload).then((stop) => stops.push(stop));
-    listen<string | null>("island://artwork", (event) => artwork = event.payload).then((stop) => stops.push(stop));
-    listen<string>("island://theme", (event) => themeStyle.textContent = event.payload).then((stop) => stops.push(stop));
+    let disposed = false;
+    const keep = (stop: () => void) => (disposed ? stop() : stops.push(stop));
+    listen<Snapshot>("island://snapshot", (event) => snapshot = event.payload).then(keep);
+    listen<string | null>("island://artwork", (event) => artwork = event.payload).then(keep);
+    listen<string>("island://theme", (event) => themeStyle.textContent = event.payload).then(keep);
     invoke<string>("get_theme").then((value) => themeStyle.textContent = value);
     invoke<Snapshot>("get_snapshot").then((value) => snapshot = value);
-    return () => { stops.forEach((stop) => stop()); themeStyle.remove(); };
+    return () => { disposed = true; stops.forEach((stop) => stop()); themeStyle.remove(); };
   });
 
   function send(input: string) { void invoke("island_input", { input }).then((value) => snapshot = value as Snapshot); }
