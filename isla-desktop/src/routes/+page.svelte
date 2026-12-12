@@ -105,7 +105,7 @@
     } catch (error) { toolMessage = String(error); }
   }
   let tall = $derived((launcher || clipboard || settings) && snapshot.mode === "expanded");
-  $effect(() => { void invoke("set_panel_tall", { tall }).catch(() => {}); });
+  $effect(() => { void invoke("set_panel_tall", { height: tall ? (settings ? 480 : 380) : 200 }).catch(() => {}); });
   async function browseTarget() {
     const path = await invoke<string | null>("pick_launch_file").catch(() => null);
     if (path) {
@@ -176,12 +176,6 @@
     return () => { disposed = true; stops.forEach((stop) => stop()); themeStyle.remove(); };
   });
 
-  // Accesos fijos a las utilidades (también se abren con sus atajos de teclado).
-  const utilityButtons = [["controls", "🎚", "Controles"], ["launcher", "🚀", "Lanzador"], ["clipboard", "📋", "Portapapeles"], ["settings", "⚙", "Ajustes"]] as const;
-  function openPanel(event: Event, id: string) {
-    event.stopPropagation();
-    void invoke("open_panel", { id });
-  }
   let dir = $state(1);
   function selectTab(event: Event, id: string) {
     event.stopPropagation();
@@ -215,7 +209,7 @@
 
 <svelte:head><title>Isla Burbuja</title></svelte:head>
 
-<div class="island" class:tall class:expanded={snapshot.mode === "expanded"} class:compact={snapshot.mode === "compact"} class:mini={snapshot.mode === "mini"} onmouseenter={() => send("hover_enter")} onmouseleave={() => send("hover_leave")} onclick={tapIsland} onkeydown={(event) => event.key === "Enter" && tapIsland()} tabindex="0" role="button" aria-label="Isla Burbuja" aria-live="polite">
+<div class="island" class:tall class:settings class:expanded={snapshot.mode === "expanded"} class:compact={snapshot.mode === "compact"} class:mini={snapshot.mode === "mini"} onmouseenter={() => send("hover_enter")} onmouseleave={() => send("hover_leave")} onclick={tapIsland} onkeydown={(event) => event.key === "Enter" && tapIsland()} tabindex="0" role="button" aria-label="Isla Burbuja" aria-live="polite">
   <div class="capsule" aria-hidden="true"><span></span></div>
   {#if snapshot.mode === "mini"}<div class="indicator" aria-label="Hay contenido activo"></div>{/if}
   {#if snapshot.current && snapshot.mode === "compact"}
@@ -294,19 +288,14 @@
       {/if}
       </div>
       {/key}
-      <div class="tabs" role="tablist" aria-label="Fuentes activas">
-        {#if snapshot.tabs.length > 1}
+      {#if snapshot.tabs.length > 1}
+        <div class="tabs" role="tablist" aria-label="Fuentes activas">
           {#each snapshot.tabs as tab (tab.id)}
             <button type="button" role="tab" class="tab" class:on={tab.selected} aria-selected={tab.selected} onpointerdown={(e) => selectTab(e, tab.id)} onclick={(e) => e.stopPropagation()}>
               <span class="tab-icon" aria-hidden="true">{tabIcon(tab)}</span><span class="tab-label">{tab.label}</span>
             </button>
           {/each}
-        {/if}
-        {#each utilityButtons.filter(([id]) => !snapshot.tabs.some((t) => t.id === id)) as [id, glyph, label]}
-          <button type="button" class="tab util" title={label} aria-label={label} onpointerdown={(e) => openPanel(e, id)} onclick={(e) => e.stopPropagation()}><span class="tab-icon" aria-hidden="true">{glyph}</span></button>
-        {/each}
-      </div>
-      {#if snapshot.tabs.length > 1}
+        </div>
         <button type="button" class="arrow prev" aria-label="Fuente anterior" onpointerdown={(e) => step(e, "previous")} onclick={(e) => e.stopPropagation()}>‹</button>
         <button type="button" class="arrow next" aria-label="Fuente siguiente" onpointerdown={(e) => step(e, "next")} onclick={(e) => e.stopPropagation()}>›</button>
       {/if}
@@ -316,7 +305,7 @@
 
 <style>
   :global(*) { box-sizing: border-box; }
-  :global(html, body) { width: 420px; height: 380px; margin: 0; overflow: hidden; background: transparent !important; color: var(--ib-color-on-surface); font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
+  :global(html, body) { width: 420px; height: 480px; margin: 0; overflow: hidden; background: transparent !important; color: var(--ib-color-on-surface); font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
   :global(body) { user-select: none; }
   .island { position: relative; width: 420px; height: 200px; margin: 0 auto; display: flex; justify-content: center; align-items: flex-start; contain: layout paint; }
   .capsule { pointer-events: none; position: absolute; z-index: 2; top: 0; width: 180px; height: 36px; border-radius: 0 0 20px 20px; background: var(--ib-color-surface-container-highest); transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
@@ -324,6 +313,8 @@
   .card { position: absolute; top: 0; left: 10px; width: 400px; height: 180px; display: flex; align-items: center; gap: 18px; padding: 52px 44px 16px; background: var(--ib-color-surface-container); border: 1px solid var(--ib-color-outline-variant); border-radius: 0 0 28px 28px; box-shadow: 0 16px 38px color-mix(in srgb, var(--ib-color-shadow) 30%, transparent); opacity: 0; transform: translateY(-12px) scale(.96); transform-origin: top center; transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
   .island.tall { height: 380px; }
   .island.tall .card { height: 360px; align-items: flex-start; }
+  .island.tall.settings { height: 480px; }
+  .island.tall.settings .card { height: 460px; }
   .expanded .card { opacity: 1; transform: translateY(0) scale(1); }
   .expanded .capsule { opacity: 0; transform: translateY(-8px); }
   .compact .capsule, .mini .capsule { opacity: 0; transform: translateY(-8px); }
@@ -362,7 +353,6 @@
   .tabs { position: absolute; top: 6px; left: 50%; max-width: 392px; transform: translateX(-50%); display: flex; align-items: stretch; gap: 3px; padding: 3px; border-radius: 20px; background: var(--ib-color-surface-container-highest); }
   .tab { flex: 1 1 auto; min-width: 44px; max-width: 120px; height: 32px; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 12px; border: 0; border-radius: 16px; background: transparent; color: var(--ib-color-on-surface-variant); font-size: 12px; cursor: pointer; }
   .tab:hover { color: var(--ib-color-on-surface); background: color-mix(in srgb, var(--ib-color-primary) 14%, transparent); }
-  .tab.util { flex: 0 0 auto; min-width: 32px; max-width: 32px; padding: 0; }
   .tab.on { background: var(--ib-color-primary); color: var(--ib-color-on-primary); }
   .arrow { position: absolute; top: 96px; width: 30px; height: 56px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 15px; background: color-mix(in srgb, var(--ib-color-surface-container-highest) 80%, transparent); color: var(--ib-color-on-surface); font-size: 22px; line-height: 1; cursor: pointer; }
   .arrow.prev { left: 6px; } .arrow.next { right: 6px; }

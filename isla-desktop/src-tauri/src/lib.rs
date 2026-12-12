@@ -372,20 +372,6 @@ pub(crate) fn show_panel(app: &tauri::AppHandle, id: &str, title: &str) {
     }
 }
 
-/// Abre una utilidad (`controls`, `launcher`, `clipboard` o `settings`) desde sus botones de la isla.
-#[tauri::command]
-fn open_panel(id: String, app: tauri::AppHandle) -> Result<(), String> {
-    let title = match id.as_str() {
-        "controls" => "Controles",
-        "launcher" => "Lanzador",
-        "clipboard" => "Portapapeles",
-        "settings" => "Ajustes",
-        _ => return Err("Panel desconocido".into()),
-    };
-    show_panel(&app, &id, title);
-    Ok(())
-}
-
 /// Abre el selector de archivos del sistema para elegir un programa o script.
 #[tauri::command]
 async fn pick_launch_file(app: tauri::AppHandle) -> Option<String> {
@@ -404,8 +390,8 @@ async fn pick_launch_file(app: tauri::AppHandle) -> Option<String> {
 
 /// Alarga la ventana para las tarjetas con listas (lanzador y portapapeles).
 #[tauri::command]
-fn set_panel_tall(tall: bool, window: tauri::WebviewWindow) -> Result<(), String> {
-    let height = if tall { 380.0 } else { 200.0 };
+fn set_panel_tall(height: f64, window: tauri::WebviewWindow) -> Result<(), String> {
+    let height = height.clamp(200.0, 480.0);
     window
         .set_size(tauri::LogicalSize::new(420.0, height))
         .map_err(|e| e.to_string())?;
@@ -916,7 +902,6 @@ pub fn run() {
             import_config,
             pick_launch_file,
             set_panel_tall,
-            open_panel,
             launcher_list,
             launcher_add,
             launcher_remove,
