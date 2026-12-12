@@ -1,4 +1,4 @@
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod platform;
 
 use isla_core::{
@@ -127,7 +127,7 @@ fn timer_worker(timer: Arc<TimerControl>, state: Weak<AppState>) {
 
 /// Punto único por el que las fuentes nativas (multimedia, sistema, descargas…)
 /// entregan eventos al motor. Es seguro llamarlo desde cualquier hilo.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 pub(crate) fn ingest(app: &tauri::AppHandle, event: IslandEvent) {
     let Some(state) = app.try_state::<Arc<AppState>>() else {
         return;
@@ -487,7 +487,10 @@ pub fn run() {
                 platform::windows::privacy::start(app.handle().clone());
                 platform::windows::devices::start(app.handle().clone());
                 platform::windows::downloads::start(app.handle().clone());
+                platform::windows::notifications::start(app.handle().clone());
             }
+            #[cfg(target_os = "macos")]
+            platform::macos::start(app.handle().clone());
             emit_theme(app.handle(), &config);
             Ok(())
         })
