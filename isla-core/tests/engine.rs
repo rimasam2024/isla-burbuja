@@ -253,3 +253,28 @@ fn aviso_de_sistema_se_ve_sobre_multimedia_en_pausa() {
         Some(IslandEvent::System { .. })
     ));
 }
+
+#[test]
+fn flechas_recorren_las_tarjetas_activas() {
+    let mut e = engine();
+    e.push_event(media(true), 0);
+    e.push_event(
+        IslandEvent::Media {
+            app: "Chrome".into(),
+            title: "Vídeo".into(),
+            artist: None,
+            playing: false,
+            position_ms: 0,
+            duration_ms: 0,
+        },
+        10,
+    );
+    let first = e.snapshot(10).current.unwrap().id;
+    let s = e.input(UserInput::Next, 20);
+    let second = s.current.unwrap().id;
+    assert_ne!(first, second);
+    let s = e.input(UserInput::Next, 30);
+    assert_eq!(s.current.unwrap().id, first);
+    let s = e.input(UserInput::Previous, 40);
+    assert_eq!(s.current.unwrap().id, second);
+}

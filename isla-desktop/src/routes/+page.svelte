@@ -24,9 +24,10 @@
   let title = $derived(systemTitle ?? String(snapshot.current?.event.title ?? snapshot.current?.event.label ?? snapshot.current?.event.caller ?? card.title ?? "Isla Burbuja"));
   let subtitle = $derived(icon === "system" ? String(snapshot.current?.event.label ?? "") : String(snapshot.current?.event.artist ?? snapshot.current?.event.body ?? snapshot.current?.event.app ?? card.subtitle ?? card.provider ?? ""));
   let progress = $derived(Number(snapshot.current?.event.fraction ?? 0));
-  let artwork = $state<string | null>(null);
+  let artworks = $state<Record<string, string | null>>({});
   let now = $state(Date.now());
   let media = $derived(snapshot.current?.event.type === "media" ? snapshot.current.event : null);
+  let artwork = $derived(media ? (artworks[String(media.app)] ?? null) : null);
   let playing = $derived(Boolean(media?.playing));
   let duration = $derived(Number(media?.duration_ms ?? 0));
   let position = $derived.by(() => {
@@ -50,7 +51,7 @@
   }
   function control(event: Event, action: string, positionMs?: number) {
     event.stopPropagation();
-    void invoke("media_control", { action, positionMs });
+    void invoke("media_control", { action, positionMs, app: media ? String(media.app) : undefined });
   }
   function seek(event: MouseEvent) {
     event.stopPropagation();
@@ -58,7 +59,7 @@
     const bar = event.currentTarget as HTMLElement;
     const rect = bar.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-    void invoke("media_control", { action: "seek", positionMs: Math.round(ratio * duration) });
+    void invoke("media_control", { action: "seek", positionMs: Math.round(ratio * duration), app: media ? String(media.app) : undefined });
   }
 
   onMount(() => {
@@ -68,13 +69,17 @@
     let disposed = false;
     const keep = (stop: () => void) => (disposed ? stop() : stops.push(stop));
     listen<Snapshot>("island://snapshot", (event) => snapshot = event.payload).then(keep);
-    listen<string | null>("island://artwork", (event) => artwork = event.payload).then(keep);
+    listen<{ app: string; art: string | null }>("island://artwork", (event) => artworks[event.payload.app] = event.payload.art).then(keep);
     listen<string>("island://theme", (event) => themeStyle.textContent = event.payload).then(keep);
     invoke<string>("get_theme").then((value) => themeStyle.textContent = value);
     invoke<Snapshot>("get_snapshot").then((value) => snapshot = value);
     return () => { disposed = true; stops.forEach((stop) => stop()); themeStyle.remove(); };
   });
 
+  function step(event: Event, input: "next" | "previous") {
+    event.stopPropagation();
+    send(input);
+  }
   function send(input: string) { void invoke("island_input", { input }).then((value) => snapshot = value as Snapshot); }
 </script>
 
@@ -110,7 +115,11 @@
         {#if icon === "progress" || card.progress !== undefined}<div class="progress"><span style={`transform: scaleX(${Math.max(0, Math.min(1, Number(card.progress ?? progress)))})`}></span></div>{/if}
       </div>
       {/if}
-      {#if snapshot.queued > 0}<span class="queued">+{snapshot.queued}</span>{/if}
+      {#if snapshot.queued > 0}
+        <button type="button" class="nav prev" aria-label="Tarjeta anterior" onclick={(e) => step(e, "previous")}>‹</button>
+        <button type="button" class="nav next" aria-label="Tarjeta siguiente" onclick={(e) => step(e, "next")}>›</button>
+        <span class="queued">+{snapshot.queued}</span>
+      {/if}
     </section>
   {/if}
 </div>
@@ -122,7 +131,7 @@
   .island { position: relative; width: 420px; height: 200px; margin: 0 auto; display: flex; justify-content: center; align-items: flex-start; contain: layout paint; }
   .capsule { position: absolute; z-index: 2; top: 0; width: 180px; height: 36px; border-radius: 0 0 20px 20px; background: var(--ib-color-surface-container-highest); transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
   .capsule span { display: block; width: 32px; height: 4px; margin: 8px auto; border-radius: 10px; background: var(--ib-color-primary); }
-  .card { position: absolute; top: 0; left: 10px; width: 400px; height: 180px; display: flex; align-items: center; gap: 18px; padding: 48px 24px 18px; background: var(--ib-color-surface-container); border: 1px solid var(--ib-color-outline-variant); border-radius: 0 0 28px 28px; box-shadow: 0 16px 38px color-mix(in srgb, var(--ib-color-shadow) 30%, transparent); opacity: 0; transform: translateY(-12px) scale(.96); transform-origin: top center; transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
+  .card { position: absolute; top: 0; left: 10px; width: 400px; height: 180px; display: flex; align-items: center; gap: 18px; padding: 48px 32px 18px; background: var(--ib-color-surface-container); border: 1px solid var(--ib-color-outline-variant); border-radius: 0 0 28px 28px; box-shadow: 0 16px 38px color-mix(in srgb, var(--ib-color-shadow) 30%, transparent); opacity: 0; transform: translateY(-12px) scale(.96); transform-origin: top center; transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
   .expanded .card { opacity: 1; transform: translateY(0) scale(1); }
   .expanded .capsule { opacity: 0; transform: translateY(-8px); }
   .compact .capsule, .mini .capsule { opacity: 0; transform: translateY(-8px); }
@@ -147,6 +156,9 @@
   .transport button:hover { background: var(--ib-color-surface-container-highest); }
   .transport .main { background: var(--ib-color-primary); color: var(--ib-color-on-primary); }
   .time { min-width: 34px; color: var(--ib-color-on-surface-variant); font-size: 11px; font-variant-numeric: tabular-nums; }
-  .queued { color: var(--ib-color-on-surface-variant); }
+  .nav { position: absolute; top: 50%; width: 24px; height: 44px; margin-top: -4px; display: grid; place-items: center; border: 0; padding: 0; border-radius: 12px; background: var(--ib-color-surface-container-highest); color: var(--ib-color-on-surface); font-size: 20px; line-height: 1; cursor: pointer; opacity: .85; }
+  .nav:hover { opacity: 1; background: var(--ib-color-primary-container); }
+  .prev { left: 2px; } .next { right: 2px; }
+  .queued { position: absolute; top: 8px; right: 14px; font-size: 11px; color: var(--ib-color-on-surface-variant); }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; } }
 </style>

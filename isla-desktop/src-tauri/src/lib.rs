@@ -229,12 +229,12 @@ fn push_demo_event(
 
 /// Controles de transporte multimedia (`play_pause`, `next`, `previous`, `seek`).
 #[tauri::command]
-fn media_control(action: String, position_ms: Option<u64>) -> Result<(), String> {
+fn media_control(action: String, position_ms: Option<u64>, app: Option<String>) -> Result<(), String> {
     #[cfg(windows)]
-    return platform::windows::media::control(&action, position_ms);
+    return platform::windows::media::control(&action, position_ms, app.as_deref());
     #[cfg(not(windows))]
     {
-        let _ = (action, position_ms);
+        let _ = (action, position_ms, app);
         Err("Multimedia no disponible en esta plataforma todavía".into())
     }
 }

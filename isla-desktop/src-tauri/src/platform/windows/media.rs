@@ -31,13 +31,18 @@ struct Active {
 }
 
 static ACTIVE: Mutex<Vec<Active>> = Mutex::new(Vec::new());
-/// Aplicación que Windows considera la sesión actual (desempata si nadie suena).
-static CURRENT_ID: Mutex<Option<String>> = Mutex::new(None);
-/// Id (aplicación) del último evento enviado, para retirarlo si la sesión desaparece.
-static LAST_APP: Mutex<Option<String>> = Mutex::new(None);
-/// Clave de la última carátula enviada (evita recargarla en cada cambio de posición).
-static LAST_SENT: Mutex<Option<(String, u64, std::time::Instant)>> = Mutex::new(None);
-static LAST_ART_KEY: Mutex<Option<String>> = Mutex::new(None);
+/// Aplicaciones con tarjeta publicada (para retirar las que desaparecen).
+static PUBLISHED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Último estado enviado por aplicación: (app, clave, posición, instante).
+static LAST_SENT: Mutex<Vec<(String, String, u64, std::time::Instant)>> = Mutex::new(Vec::new());
+/// Clave de la última carátula enviada por aplicación.
+static LAST_ART: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+#[derive(serde::Serialize, Clone)]
+struct Artwork {
+    app: String,
+    art: Option<String>,
+}
 
 pub fn start(app: tauri::AppHandle) {
     std::thread::spawn(move || {
@@ -83,13 +88,6 @@ pub fn start(app: tauri::AppHandle) {
 /// Se engancha a todas las sesiones del gestor (o limpia la tarjeta si no hay).
 fn attach(app: &tauri::AppHandle, manager: &Manager) {
     detach();
-    if let Ok(mut id) = CURRENT_ID.lock() {
-        *id = manager
-            .GetCurrentSession()
-            .and_then(|s| s.SourceAppUserModelId())
-            .ok()
-            .map(|s| s.to_string_lossy());
-    }
     let sessions: Vec<Session> = manager
         .GetSessions()
         .map(|list| list.into_iter().collect())
@@ -148,58 +146,67 @@ fn detach() {
 }
 
 fn retire(app: &tauri::AppHandle) {
-    if let Some(id) = LAST_APP.lock().ok().and_then(|mut l| l.take()) {
+    let gone: Vec<String> = PUBLISHED
+        .lock()
+        .map(|mut p| p.drain(..).collect())
+        .unwrap_or_default();
+    for id in gone {
         crate::ingest(app, IslandEvent::Dismiss { id });
     }
-    if let Ok(mut key) = LAST_ART_KEY.lock() {
-        *key = None;
+    if let Ok(mut v) = LAST_ART.lock() {
+        v.clear();
     }
-    if let Ok(mut sent) = LAST_SENT.lock() {
-        *sent = None;
+    if let Ok(mut v) = LAST_SENT.lock() {
+        v.clear();
     }
-    let _ = app.emit("island://artwork", Option::<String>::None);
 }
 
-/// Sesión a mostrar: la que está sonando; si ninguna, la actual de Windows; si no, la primera.
-fn current_session() -> Option<Session> {
-    let active = ACTIVE.lock().ok()?;
-    let playing = active.iter().find(|a| {
-        a.session
-            .GetPlaybackInfo()
-            .and_then(|info| info.PlaybackStatus())
-            .is_ok_and(|status| status == Status::Playing)
-    });
-    if let Some(a) = playing {
-        return Some(a.session.clone());
-    }
-    let current = CURRENT_ID.lock().ok().and_then(|id| id.clone());
-    active
-        .iter()
-        .find(|a| {
-            current.is_some()
-                && a.session
-                    .SourceAppUserModelId()
-                    .is_ok_and(|id| Some(id.to_string_lossy()) == current)
-        })
-        .or_else(|| active.first())
-        .map(|a| a.session.clone())
+fn sessions() -> Vec<Session> {
+    ACTIVE
+        .lock()
+        .map(|a| a.iter().map(|a| a.session.clone()).collect())
+        .unwrap_or_default()
+}
+
+fn app_of(session: &Session) -> String {
+    pretty_app(
+        &session
+            .SourceAppUserModelId()
+            .map(|s| s.to_string_lossy())
+            .unwrap_or_default(),
+    )
 }
 
 fn ticks_to_ms(span: TimeSpan) -> u64 {
     (span.duration.max(0) / 10_000) as u64
 }
 
-/// Lee la sesión actual, emite el evento `Media` y, si cambió, la carátula.
+/// Publica todas las sesiones y retira las aplicaciones que ya no existen.
 fn refresh(app: &tauri::AppHandle, with_artwork: bool) {
-    let Some(session) = current_session() else {
-        return;
-    };
+    let mut seen = Vec::new();
+    for session in sessions() {
+        if let Some(name) = publish_session(app, &session, with_artwork) {
+            seen.push(name);
+        }
+    }
+    let gone: Vec<String> = PUBLISHED
+        .lock()
+        .map(|mut p| {
+            let gone = p.iter().filter(|a| !seen.contains(a)).cloned().collect();
+            *p = seen;
+            gone
+        })
+        .unwrap_or_default();
+    for id in gone {
+        crate::ingest(app, IslandEvent::Dismiss { id });
+    }
+}
+
+/// Emite el evento `Media` de una sesión y, si cambió, su carátula.
+fn publish_session(app: &tauri::AppHandle, session: &Session, with_artwork: bool) -> Option<String> {
     let props = match session.TryGetMediaPropertiesAsync().and_then(|op| op.join()) {
         Ok(p) => p,
-        Err(e) => {
-            eprintln!("[media] propiedades: {e}");
-            return;
-        }
+        Err(_) => return None,
     };
     let title = props.Title().map(|s| s.to_string_lossy()).unwrap_or_default();
     let artist = props
@@ -207,12 +214,7 @@ fn refresh(app: &tauri::AppHandle, with_artwork: bool) {
         .map(|s| s.to_string_lossy())
         .ok()
         .filter(|s| !s.is_empty());
-    let app_name = pretty_app(
-        &session
-            .SourceAppUserModelId()
-            .map(|s| s.to_string_lossy())
-            .unwrap_or_default(),
-    );
+    let app_name = app_of(session);
     let playing = session
         .GetPlaybackInfo()
         .and_then(|info| info.PlaybackStatus())
@@ -233,37 +235,33 @@ fn refresh(app: &tauri::AppHandle, with_artwork: bool) {
         Err(_) => (0, 0),
     };
     if title.is_empty() && artist.is_none() {
-        return;
+        return None;
     }
     // SMTC repite eventos idénticos: solo se reenvía si algo cambió de verdad
     // o si la posición se desvía de lo que la interfaz ya extrapola.
-    let key = format!("{app_name}\u{1f}{title}\u{1f}{artist:?}\u{1f}{playing}\u{1f}{duration_ms}");
+    let key = format!("{title}\u{1f}{artist:?}\u{1f}{playing}\u{1f}{duration_ms}");
     let now = std::time::Instant::now();
     if let Ok(mut last) = LAST_SENT.lock() {
-        if let Some((k, pos, at)) = last.as_ref()
-            && *k == key
-        {
-            let expected = if playing {
-                pos.saturating_add(now.duration_since(*at).as_millis() as u64)
-            } else {
-                *pos
-            };
-            if expected.abs_diff(position_ms) < 1_500 {
-                return;
+        if let Some(entry) = last.iter_mut().find(|e| e.0 == app_name) {
+            if entry.1 == key {
+                let expected = if playing {
+                    entry.2.saturating_add(now.duration_since(entry.3).as_millis() as u64)
+                } else {
+                    entry.2
+                };
+                if expected.abs_diff(position_ms) < 1_500 {
+                    return Some(app_name);
+                }
             }
+            *entry = (app_name.clone(), key, position_ms, now);
+        } else {
+            last.push((app_name.clone(), key, position_ms, now));
         }
-        *last = Some((key, position_ms, now));
-    }
-    if let Ok(mut last) = LAST_APP.lock()
-        && let Some(previous) = last.replace(app_name.clone())
-        && previous != app_name
-    {
-        crate::ingest(app, IslandEvent::Dismiss { id: previous });
     }
     crate::ingest(
         app,
         IslandEvent::Media {
-            app: app_name,
+            app: app_name.clone(),
             title: title.clone(),
             artist: artist.clone(),
             playing,
@@ -273,17 +271,25 @@ fn refresh(app: &tauri::AppHandle, with_artwork: bool) {
     );
     if with_artwork {
         let key = format!("{title}\u{1f}{}", artist.unwrap_or_default());
-        let unchanged = LAST_ART_KEY
+        let unchanged = LAST_ART
             .lock()
-            .is_ok_and(|last| last.as_deref() == Some(key.as_str()));
+            .is_ok_and(|v| v.iter().any(|(a, k)| *a == app_name && *k == key));
         if !unchanged {
             let art = props.Thumbnail().ok().and_then(|t| read_artwork(&t));
-            if let Ok(mut last) = LAST_ART_KEY.lock() {
-                *last = Some(key);
+            if let Ok(mut v) = LAST_ART.lock() {
+                v.retain(|(a, _)| *a != app_name);
+                v.push((app_name.clone(), key));
             }
-            let _ = app.emit("island://artwork", art);
+            let _ = app.emit(
+                "island://artwork",
+                Artwork {
+                    app: app_name.clone(),
+                    art,
+                },
+            );
         }
     }
+    Some(app_name)
 }
 
 fn elapsed_since_ms(updated_filetime: i64) -> u64 {
@@ -328,8 +334,11 @@ pub(crate) fn pretty_app(id: &str) -> String {
 }
 
 /// Acciones de transporte desde la isla. `seek_ms` solo se usa con `seek`.
-pub fn control(action: &str, seek_ms: Option<u64>) -> Result<(), String> {
-    let session = current_session().ok_or("No hay ninguna sesión multimedia activa")?;
+pub fn control(action: &str, seek_ms: Option<u64>, app: Option<&str>) -> Result<(), String> {
+    let session = sessions()
+        .into_iter()
+        .find(|s| app.is_none_or(|name| app_of(s) == name))
+        .ok_or("No hay ninguna sesión multimedia activa")?;
     let action = action.to_owned();
     std::thread::spawn(move || {
         let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };

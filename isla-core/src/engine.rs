@@ -53,6 +53,10 @@ pub enum UserInput {
     Dismiss,
     /// Contraer sin descartar.
     Collapse,
+    /// Pasar a la siguiente tarjeta activa (carrusel).
+    Next,
+    /// Volver a la tarjeta activa anterior (carrusel).
+    Previous,
 }
 
 /// Elemento activo del scheduler.
@@ -87,6 +91,8 @@ pub struct Engine {
     items: Vec<DisplayItem>,
     mode: IslandMode,
     current_id: Option<String>,
+    /// Tarjeta elegida a mano con las flechas; se suelta si llega contenido nuevo.
+    pinned_id: Option<String>,
     mode_since_ms: u64,
 }
 
@@ -97,6 +103,7 @@ impl Engine {
             items: Vec::new(),
             mode: IslandMode::Idle,
             current_id: None,
+            pinned_id: None,
             mode_since_ms: 0,
         }
     }
@@ -137,6 +144,23 @@ impl Engine {
                 self.set_mode(next, now_ms)
             }
             UserInput::LongPress if has_item => self.set_mode(IslandMode::Expanded, now_ms),
+            UserInput::Next | UserInput::Previous if self.items.len() > 1 => {
+                let order = self.ordered_ids();
+                let at = self
+                    .current_id
+                    .as_ref()
+                    .and_then(|id| order.iter().position(|x| x == id))
+                    .unwrap_or(0);
+                let n = order.len();
+                let to = if input == UserInput::Next {
+                    (at + 1) % n
+                } else {
+                    (at + n - 1) % n
+                };
+                self.pinned_id = Some(order[to].clone());
+                self.current_id = Some(order[to].clone());
+                self.mode_since_ms = now_ms;
+            }
             UserInput::Dismiss => {
                 if let Some(id) = self.current_id.clone() {
                     let is_call = self.current().is_some_and(|item| item.slot == Slot::Call);
@@ -214,7 +238,21 @@ impl Engine {
         }
     }
 
+    /// Ids de las tarjetas activas, de la más prioritaria a la menos.
+    fn ordered_ids(&self) -> Vec<String> {
+        let mut items: Vec<&DisplayItem> = self.items.iter().collect();
+        items.sort_by_key(|i| std::cmp::Reverse((Self::rank_slot(i), i.priority, i.updated_ms)));
+        items.into_iter().map(|i| i.id.clone()).collect()
+    }
+
     fn best(&self) -> Option<&DisplayItem> {
+        if let Some(pinned) = self
+            .pinned_id
+            .as_ref()
+            .and_then(|id| self.items.iter().find(|i| &i.id == id))
+        {
+            return Some(pinned);
+        }
         self.items
             .iter()
             .max_by_key(|item| (Self::rank_slot(item), item.priority, item.updated_ms))
@@ -268,7 +306,11 @@ impl Engine {
             .find(|existing| existing.id == item.id)
         {
             Some(existing) => *existing = item,
-            None => self.items.push(item),
+            None => {
+                // Contenido nuevo: deja de mandar la elección manual.
+                self.pinned_id = None;
+                self.items.push(item);
+            }
         }
     }
 
