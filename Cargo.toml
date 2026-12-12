@@ -1,9 +1,16 @@
 [workspace]
 resolver = "2"
-members = ["isla-core", "tools/uniffi-bindgen"]
-# isla-desktop/src-tauri se añade al terminar el spike de la Fase 0.
+members = ["isla-core", "tools/uniffi-bindgen", "isla-desktop/src-tauri"]
 
 [workspace.package]
 edition = "2021"
 license = "MIT"
 version = "0.0.1"
+
+# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
