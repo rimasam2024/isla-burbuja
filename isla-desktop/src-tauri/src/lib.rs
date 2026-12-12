@@ -227,6 +227,20 @@ fn push_demo_event(
     Ok(publish(state.inner(), snapshot))
 }
 
+/// Elige la tarjeta de una pestaña (Spotify, micrófono, VLC…).
+#[tauri::command]
+fn island_select(
+    id: String,
+    state: tauri::State<'_, Arc<AppState>>,
+) -> Result<IslandSnapshot, String> {
+    let snapshot = state
+        .engine
+        .lock()
+        .map_err(|e| e.to_string())?
+        .select(&id, now_ms());
+    Ok(publish(state.inner(), snapshot))
+}
+
 /// Controles de transporte multimedia (`play_pause`, `next`, `previous`, `seek`).
 #[tauri::command]
 fn media_control(action: String, position_ms: Option<u64>, app: Option<String>) -> Result<(), String> {
@@ -469,6 +483,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             island_input,
+            island_select,
             push_demo_event,
             get_snapshot,
             media_control,

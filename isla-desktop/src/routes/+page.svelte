@@ -3,8 +3,9 @@
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
 
-  type Snapshot = { mode: "idle" | "mini" | "compact" | "expanded"; current: { updated_ms: number; event: Record<string, unknown> } | null; queued: number };
-  let snapshot = $state<Snapshot>({ mode: "idle", current: null, queued: 0 });
+  type Tab = { id: string; slot: string; label: string; selected: boolean };
+  type Snapshot = { mode: "idle" | "mini" | "compact" | "expanded"; tabs: Tab[]; current: { updated_ms: number; event: Record<string, unknown> } | null; queued: number };
+  let snapshot = $state<Snapshot>({ mode: "idle", tabs: [], current: null, queued: 0 });
   let themeStyle: HTMLStyleElement;
   let icon = $derived(String(snapshot.current?.event.type ?? "media"));
   let card = $derived((snapshot.current?.event.card as Record<string, unknown> | undefined) ?? {});
@@ -76,9 +77,22 @@
     return () => { disposed = true; stops.forEach((stop) => stop()); themeStyle.remove(); };
   });
 
-  function step(event: Event, input: "next" | "previous") {
+  function selectTab(event: Event, id: string) {
     event.stopPropagation();
-    send(input);
+    void invoke<Snapshot>("island_select", { id }).then((value) => snapshot = value);
+  }
+  function tabIcon(tab: Tab) {
+    const name = tab.label.toLocaleLowerCase("es");
+    if (tab.slot === "media") return "♫";
+    if (tab.slot === "call") return "☎";
+    if (tab.slot === "notification") return "●";
+    if (tab.slot === "progress") return "↓";
+    if (name.startsWith("micro")) return "🎙";
+    if (name.startsWith("cámara")) return "📷";
+    if (name === "bluetooth") return "ᛒ";
+    if (name === "usb") return "⏏";
+    if (name === "batería" || name === "carga") return "🔋";
+    return "•";
   }
   function send(input: string) { void invoke("island_input", { input }).then((value) => snapshot = value as Snapshot); }
 </script>
@@ -115,10 +129,14 @@
         {#if icon === "progress" || card.progress !== undefined}<div class="progress"><span style={`transform: scaleX(${Math.max(0, Math.min(1, Number(card.progress ?? progress)))})`}></span></div>{/if}
       </div>
       {/if}
-      {#if snapshot.queued > 0}
-        <button type="button" class="nav prev" aria-label="Tarjeta anterior" onclick={(e) => step(e, "previous")}>‹</button>
-        <button type="button" class="nav next" aria-label="Tarjeta siguiente" onclick={(e) => step(e, "next")}>›</button>
-        <span class="queued">+{snapshot.queued}</span>
+      {#if snapshot.tabs.length > 1}
+        <div class="tabs" role="tablist" aria-label="Fuentes activas">
+          {#each snapshot.tabs as tab (tab.id)}
+            <button type="button" role="tab" class="tab" class:on={tab.selected} aria-selected={tab.selected} onclick={(e) => selectTab(e, tab.id)}>
+              <span aria-hidden="true">{tabIcon(tab)}</span><span class="tab-label">{tab.label}</span>
+            </button>
+          {/each}
+        </div>
       {/if}
     </section>
   {/if}
@@ -156,9 +174,10 @@
   .transport button:hover { background: var(--ib-color-surface-container-highest); }
   .transport .main { background: var(--ib-color-primary); color: var(--ib-color-on-primary); }
   .time { min-width: 34px; color: var(--ib-color-on-surface-variant); font-size: 11px; font-variant-numeric: tabular-nums; }
-  .nav { position: absolute; top: 50%; width: 24px; height: 44px; margin-top: -4px; display: grid; place-items: center; border: 0; padding: 0; border-radius: 12px; background: var(--ib-color-surface-container-highest); color: var(--ib-color-on-surface); font-size: 20px; line-height: 1; cursor: pointer; opacity: .85; }
-  .nav:hover { opacity: 1; background: var(--ib-color-primary-container); }
-  .prev { left: 2px; } .next { right: 2px; }
-  .queued { position: absolute; top: 8px; right: 14px; font-size: 11px; color: var(--ib-color-on-surface-variant); }
+  .tabs { position: absolute; top: 8px; left: 50%; max-width: 380px; transform: translateX(-50%); display: flex; gap: 4px; padding: 3px; border-radius: 16px; background: var(--ib-color-surface-container-highest); }
+  .tab { display: flex; align-items: center; gap: 5px; max-width: 110px; height: 24px; padding: 0 10px; border: 0; border-radius: 13px; background: transparent; color: var(--ib-color-on-surface-variant); font-size: 11px; cursor: pointer; }
+  .tab:hover { color: var(--ib-color-on-surface); }
+  .tab.on { background: var(--ib-color-primary); color: var(--ib-color-on-primary); }
+  .tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; } }
 </style>

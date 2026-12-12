@@ -278,3 +278,38 @@ fn flechas_recorren_las_tarjetas_activas() {
     let s = e.input(UserInput::Previous, 40);
     assert_eq!(s.current.unwrap().id, second);
 }
+
+#[test]
+fn cada_fuente_tiene_su_pestana_y_se_puede_elegir() {
+    let mut e = engine();
+    e.push_event(media(true), 0);
+    e.push_event(
+        IslandEvent::System {
+            kind: SystemKind::Microphone,
+            on: true,
+            value: None,
+            label: Some("Discord.exe".into()),
+        },
+        10,
+    );
+    let s = e.snapshot(10);
+    assert_eq!(s.tabs.len(), 2);
+    assert!(s.tabs.iter().any(|t| t.label == "Micro"));
+    let mic = s.tabs.iter().find(|t| t.label == "Micro").unwrap().id.clone();
+    let s = e.select(&mic, 20);
+    assert_eq!(s.current.unwrap().id, mic);
+    // El micrófono no caduca mientras siga en uso.
+    let s = e.tick(60_000);
+    assert!(s.tabs.iter().any(|t| t.label == "Micro"));
+    // Al liberarse, su pestaña desaparece.
+    let s = e.push_event(
+        IslandEvent::System {
+            kind: SystemKind::Microphone,
+            on: false,
+            value: None,
+            label: None,
+        },
+        61_000,
+    );
+    assert!(!s.tabs.iter().any(|t| t.label == "Micro"));
+}
