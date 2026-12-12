@@ -1,6 +1,6 @@
 # Isla Burbuja
 
-Isla dinámica propia para **Android, Windows y macOS** (iOS en la Fase 8). Muestra música, llamadas, notificaciones, descargas y avisos del sistema en una cápsula que se despliega, con controles y utilidades a mano. Sin muros de pago, sin anuncios y sin límites: todo está desbloqueado.
+Isla dinámica propia para **Android, Windows, macOS y Linux** (iOS en la Fase 8). Muestra música, llamadas, notificaciones, descargas y avisos del sistema en una cápsula que se despliega, con controles y utilidades a mano. Sin muros de pago, sin anuncios y sin límites: todo está desbloqueado.
 
 > Estado actual: **v0.1.0 (en desarrollo, sin publicar)**. Fases 0 a 4 completadas, con puntos aún sin verificar en ejecución real (ver [Estado](#estado)).
 
@@ -23,6 +23,19 @@ Isla dinámica propia para **Android, Windows y macOS** (iOS en la Fase 8). Mues
 - Escritorio: volumen, brillo y volumen por aplicación; lanzador de programas y scripts; historial del portapapeles; atajos globales configurables; exportar e importar la configuración.
 - Android: brillo, volumen, linterna con intensidad, lanzador con contactos, lector y generador de QR, gestos configurables.
 
+## Pendiente de implementar (Fase 2b)
+
+Detalle y criterios de aceptación en el [Roadmap](docs/ROADMAP.md#fase-2b--personalización-total-y-catálogo-completo-de-eventos).
+- **Esquema JSON versionado** de perfiles, apariencia, animaciones y eventos, con migraciones (primer entregable).
+- **Perfiles** por resolución y orientación (Android) y por monitor (escritorio).
+- **Apariencia:** color y transparencia de día y de noche, contorno, sombra, degradado, glow y efecto al tocar.
+- **Animaciones:** estilos «fruta» y «robot», rebote (Ninguno a Máx.), duración y «Disminuir animaciones», con vista previa.
+- **Hápticos granulares** en Android y **visibilidad por aplicación** (lista de apps y reglas por proceso en escritorio).
+- **Eventos de sistema que faltan:** hotspot, VPN, auriculares, modo de sonido, No molestar, brillo adaptativo, tema oscuro, giro automático, batería baja con umbral y batería de periféricos.
+- **Editor de 4 pestañas por evento:** contenido y movimiento, icono (estilo, forma, efecto), color día/noche y 11 animaciones de entrada.
+- **Linux:** capa nativa, CI y empaquetado (AppImage y `.deb`).
+- **Aún sin conectar en Android:** controles de reproducción en la interfaz, respuesta rápida (`RemoteInput`) y tests.
+
 ## Atajos de escritorio (por defecto)
 
 | Atajo | Tarjeta |
@@ -37,7 +50,7 @@ Isla dinámica propia para **Android, Windows y macOS** (iOS en la Fase 8). Mues
 | Carpeta | Contenido |
 |---|---|
 | `isla-core` | Núcleo en Rust: protocolo de eventos, motor de la isla, configuración, temas y cliente de Comidas. UniFFI genera los enlaces de Kotlin y Swift. |
-| `isla-desktop` | Tauri 2 + Svelte 5. Capa nativa con `windows-rs` (Windows) y FFI/`objc2` (macOS). |
+| `isla-desktop` | Tauri 2 + Svelte 5. Capa nativa con `windows-rs` (Windows), FFI/`objc2` (macOS) y `zbus`/`gtk-layer-shell` (Linux, aún sin escribir). |
 | `isla-android` | Kotlin + Jetpack Compose + Material 3 Expressive. |
 | `docs` | [Roadmap técnico](docs/ROADMAP.md) y guías. |
 
@@ -66,6 +79,7 @@ Comprobaciones que ejecuta la CI: `cargo fmt`, `cargo clippy -- -D warnings`, `c
 - **Android:** servicio de accesibilidad (para dibujar la isla), acceso a notificaciones, permiso para modificar ajustes del sistema (brillo), cámara (QR) y contactos (opcional).
 - **Windows:** las notificaciones de otras aplicaciones exigen identidad de paquete; ver [docs/notificaciones-windows.md](docs/notificaciones-windows.md).
 - **macOS:** no hay API pública para leer notificaciones ajenas; la multimedia depende de adaptadores por las restricciones de macOS 15.4.
+- **Linux (planificado):** en Wayland la isla necesita `wlr-layer-shell` (Hyprland, Sway, KDE); GNOME no lo admite y usará XWayland. Notificaciones ajenas y atajos globales dependen del compositor y del sandbox.
 
 ## Estado
 
@@ -76,6 +90,7 @@ Comprobaciones que ejecuta la CI: `cargo fmt`, `cargo clippy -- -D warnings`, `c
 | 2 | Multimedia, notificaciones y eventos | Hecha en Windows y Android; macOS sin verificar |
 | 3 | Controles, gestos, atajos y utilidades | Hecha; macOS sin compilar en un Mac |
 | 4 | Módulo Comidas | Hecha en escritorio y Android (compila); sin probar con cuenta real ni en móvil |
+| 2b | Personalización total, catálogo completo de eventos y Linux | Pendiente |
 | 5 | — | Descartada |
 | 6 | Sincronización Android ↔ PC | Pendiente |
 | 7 | Optimización y distribución | Pendiente |
