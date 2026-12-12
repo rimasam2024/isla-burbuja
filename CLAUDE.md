@@ -17,3 +17,4 @@ Isla dinámica propia para Android, Windows y macOS (iOS en la Fase 8), sin muro
 - Basado en eventos: sin sondeos continuos ni *wakelocks*.
 - Git: `main` estable; una rama `feat/fase-N-nombre` por fase, PR y CHANGELOG. Sin push ni merge sin confirmación.
 - Cada fase se cierra cuando se cumplen sus criterios de aceptación, verificados en ejecución real; lo que no se pueda verificar, se dice.
+- Al cerrar cada fase se actualiza `README.md` (tabla de estado, funciones, versiones y lo sin verificar) junto con el CHANGELOG, en el mismo PR.
