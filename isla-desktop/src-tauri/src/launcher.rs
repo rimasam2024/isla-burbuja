@@ -130,6 +130,20 @@ pub fn launch(entry: &LaunchEntry) -> Result<(), String> {
         return Err(format!("No existe el destino: {target}"));
     }
 
+    // Accesos directos, instaladores y documentos no son ejecutables (error 193): los abre el shell.
+    #[cfg(windows)]
+    if entry.kind == LaunchKind::Program && !is_executable(target) {
+        use std::os::windows::process::CommandExt;
+        return Command::new("cmd")
+            .args(["/C", "start", ""])
+            .arg(target)
+            .args(&entry.args)
+            .creation_flags(0x08000000) // CREATE_NO_WINDOW
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("No se pudo abrir el destino: {error}"));
+    }
+
     let mut command = if entry.kind == LaunchKind::Program {
         let mut command = Command::new(target);
         command.args(&entry.args);
@@ -146,6 +160,14 @@ pub fn launch(entry: &LaunchEntry) -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|error| format!("No se pudo iniciar el destino: {error}"))
+}
+
+#[cfg(windows)]
+fn is_executable(target: &str) -> bool {
+    Path::new(target)
+        .extension()
+        .and_then(|value| value.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe") || ext.eq_ignore_ascii_case("com"))
 }
 
 fn script_command(target: &str, args: &[String]) -> Result<Command, String> {
