@@ -160,13 +160,13 @@
       {#if snapshot.tabs.length > 1}
         <div class="tabs" role="tablist" aria-label="Fuentes activas">
           {#each snapshot.tabs as tab (tab.id)}
-            <button type="button" role="tab" class="tab" class:on={tab.selected} aria-selected={tab.selected} onclick={(e) => selectTab(e, tab.id)}>
+            <button type="button" role="tab" class="tab" class:on={tab.selected} aria-selected={tab.selected} onpointerdown={(e) => selectTab(e, tab.id)} onclick={(e) => e.stopPropagation()}>
               <span class="tab-icon" aria-hidden="true">{tabIcon(tab)}</span><span class="tab-label">{tab.label}</span>
             </button>
           {/each}
         </div>
-        <button type="button" class="arrow prev" aria-label="Fuente anterior" onclick={(e) => step(e, "previous")}>‹</button>
-        <button type="button" class="arrow next" aria-label="Fuente siguiente" onclick={(e) => step(e, "next")}>›</button>
+        <button type="button" class="arrow prev" aria-label="Fuente anterior" onpointerdown={(e) => step(e, "previous")} onclick={(e) => e.stopPropagation()}>‹</button>
+        <button type="button" class="arrow next" aria-label="Fuente siguiente" onpointerdown={(e) => step(e, "next")} onclick={(e) => e.stopPropagation()}>›</button>
       {/if}
     </section>
   {/if}
@@ -212,6 +212,7 @@
   .arrow.prev { left: 6px; } .arrow.next { right: 6px; }
   .body { flex: 1; min-width: 0; display: flex; align-items: center; gap: 16px; }
   .arrow:hover { background: color-mix(in srgb, var(--ib-color-primary) 22%, transparent); }
+  .tab > span { pointer-events: none; }
   .tab-icon { width: 16px; display: inline-grid; place-items: center; font-size: 13px; line-height: 1; }
   .tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; } }
