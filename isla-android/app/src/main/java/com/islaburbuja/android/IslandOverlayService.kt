@@ -117,6 +117,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
                         subtitle = snapshot?.current?.let { displaySubtitle(it.event) }.orEmpty(),
                         onInput = { updateSnapshot(engine.input(it, System.currentTimeMillis().toULong())) },
                         event = snapshot?.current?.event,
+                        eventLook = snapshot?.current?.look,
                         onMediaAction = { app, action -> IslandNotificationListener.mediaControl(app, action) },
                         onReply = { id, text -> IslandNotificationListener.replyTo(id, text) },
                         onFocusable = ::setFocusable,

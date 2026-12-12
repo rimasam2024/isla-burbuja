@@ -308,3 +308,29 @@ mod system_events {
         assert!(engine.items().is_empty());
     }
 }
+
+#[test]
+fn system_item_carries_event_look() {
+    use isla_core::*;
+    let mut engine = Engine::new(BehaviorConfig::default());
+    let mut events = event_catalog_default();
+    events
+        .iter_mut()
+        .find(|e| e.kind == EventKind::WifiConnected)
+        .unwrap()
+        .icon
+        .shape = IconShape::Circle;
+    engine.set_events(events, 0);
+    engine.push_event(
+        IslandEvent::System {
+            kind: SystemKind::Wifi,
+            on: true,
+            value: None,
+            label: None,
+        },
+        1,
+    );
+    let look = engine.items()[0].look.clone().expect("look");
+    assert_eq!(look.kind, EventKind::WifiConnected);
+    assert_eq!(look.icon.shape, IconShape::Circle);
+}

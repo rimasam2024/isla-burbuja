@@ -5,8 +5,9 @@
   import { fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
 
+  type EvLook = { color: { source: "system" | "custom"; day_argb: number; night_argb: number }; icon: { style: string; shape: string; effect: string } };
   type Tab = { id: string; slot: string; label: string; selected: boolean };
-  type Snapshot = { mode: "idle" | "mini" | "compact" | "expanded"; tabs: Tab[]; current: { id: string; updated_ms: number; event: Record<string, unknown> } | null; queued: number };
+  type Snapshot = { mode: "idle" | "mini" | "compact" | "expanded"; tabs: Tab[]; current: { id: string; updated_ms: number; event: Record<string, unknown>; look?: EvLook } | null; queued: number };
   let snapshot = $state<Snapshot>({ mode: "idle", tabs: [], current: null, queued: 0 });
   let themeStyle: HTMLStyleElement;
   let icon = $derived(String(snapshot.current?.event.type ?? "media"));
@@ -26,6 +27,26 @@
   });
   let title = $derived(systemTitle ?? String(snapshot.current?.event.title ?? snapshot.current?.event.label ?? snapshot.current?.event.caller ?? card.title ?? "Isla Burbuja"));
   let subtitle = $derived(icon === "system" ? String(snapshot.current?.event.label ?? "") : String(snapshot.current?.event.artist ?? snapshot.current?.event.body ?? snapshot.current?.event.app ?? card.subtitle ?? card.provider ?? ""));
+  const shapeRadius: Record<string, string> = { squircle: "35%", rounded_square: "22%", square: "4px", circle: "50%", organic: "50% 28% 50% 28%", oval: "999px" };
+  const effectImage: Record<string, string> = {
+    glass: "linear-gradient(135deg, rgba(255,255,255,.45), rgba(255,255,255,.05))",
+    soft_glass: "linear-gradient(135deg, rgba(255,255,255,.22), transparent)",
+    hologram: "linear-gradient(135deg, rgba(0,229,255,.55), rgba(255,77,255,.55), rgba(255,234,0,.55))",
+  };
+  const dark = typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
+  let badgeStyle = $derived.by(() => {
+    const l = snapshot.current?.look;
+    if (!l) return "";
+    const argb = dark ? l.color.night_argb : l.color.day_argb;
+    const hex = l.color.source === "system" ? "var(--ib-color-primary)" : "#" + (argb & 0xffffff).toString(16).padStart(6, "0");
+    const rgb = l.color.source === "system" ? "" : `${(argb >> 16) & 255}, ${(argb >> 8) & 255}, ${argb & 255}`;
+    const tonal = rgb ? `rgba(${rgb}, .22)` : "color-mix(in srgb, var(--ib-color-primary) 22%, transparent)";
+    const filled = l.icon.style === "filled";
+    const bg = filled ? hex : l.icon.style === "tonal" ? tonal : "transparent";
+    const fg = filled ? "var(--ib-color-surface)" : hex;
+    const image = l.icon.effect === "hue" ? `linear-gradient(135deg, ${hex}, color-mix(in srgb, ${hex} 40%, #ff4dff))` : effectImage[l.icon.effect];
+    return `background-color:${bg};${image ? `background-image:${image};` : ""}color:${fg};border-radius:${shapeRadius[l.icon.shape] ?? "35%"};padding:2px 7px;`;
+  });
   let progress = $derived(Number(snapshot.current?.event.fraction ?? 0));
   let artworks = $state<Record<string, string | null>>({});
   let now = $state(Date.now());
@@ -305,7 +326,7 @@
   <div class="capsule" aria-hidden="true"><span></span></div>
   {#if snapshot.mode === "mini"}<div class="indicator" aria-label="Hay contenido activo"></div>{/if}
   {#if snapshot.current && snapshot.mode === "compact"}
-    <div class="compact-content"><span class="icon">{icon === "media" ? "♫" : icon === "call" ? "☎" : "●"}</span><span>{title}</span></div>
+    <div class="compact-content"><span class="icon" style={badgeStyle}>{icon === "media" ? "♫" : icon === "call" ? "☎" : "●"}</span><span>{title}</span></div>
   {/if}
   {#if snapshot.current && snapshot.mode === "expanded"}
     <section class="card" class:media={media !== null}>

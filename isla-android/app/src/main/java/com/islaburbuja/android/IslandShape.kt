@@ -64,6 +64,7 @@ fun IslandShape(
     onStepTab: (Boolean) -> Unit = {},
     onCardAction: (String) -> Unit = {},
     onUtility: (String) -> Unit = {},
+    eventLook: uniffi.isla_core.EventConfig? = null,
     onInput: (UserInput) -> Unit = {},
 ) {
     val look = LocalIslandLook.current
@@ -189,7 +190,7 @@ fun IslandShape(
             ) {
                 androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().cutoutGradient(look))
                 if (active) Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(glyph, Modifier.padding(end = 8.dp))
+                    EventBadge(glyph, eventLook, Modifier.padding(end = 8.dp))
                     Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
                 }
             }
@@ -203,7 +204,7 @@ fun IslandShape(
                 contentColor = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                 tonalElevation = 4.dp,
             ) {
-                if (active) androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(glyph, style = MaterialTheme.typography.labelMedium) }
+                if (active) androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { EventBadge(glyph, eventLook) }
             }
         }
         // Círculos: uno a cada lado del recorte de la cámara.

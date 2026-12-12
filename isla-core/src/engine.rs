@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::BehaviorConfig;
 use crate::protocol::{CallState, IslandEvent, Priority, SystemKind};
-use crate::schema::{system_event_allowed, EventConfig};
+use crate::schema::{system_event_allowed, system_event_config, EventConfig};
 
 /// Modo visual de la isla, de menor a mayor tamaño.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Enum)]
@@ -72,6 +72,9 @@ pub struct DisplayItem {
     pub updated_ms: u64,
     pub expires_at_ms: Option<u64>,
     pub event: IslandEvent,
+    /// Aspecto configurado del evento del sistema (color, icono…), si lo hay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<EventConfig>,
 }
 
 /// Pestaña de una tarjeta activa (una por fuente: Spotify, micrófono, VLC…).
@@ -127,6 +130,9 @@ impl Engine {
     /// Fija los eventos configurados; se aplican a los eventos que lleguen a partir de ahora.
     pub fn set_events(&mut self, events: Vec<EventConfig>, now_ms: u64) -> IslandSnapshot {
         self.events = events;
+        for item in &mut self.items {
+            item.look = Self::look_for(&self.events, &item.event);
+        }
         self.snapshot(now_ms)
     }
 
@@ -348,6 +354,15 @@ impl Engine {
             .retain(|item| item.expires_at_ms.is_none_or(|t| t > now_ms));
     }
 
+    fn look_for(events: &[EventConfig], event: &IslandEvent) -> Option<EventConfig> {
+        match event {
+            IslandEvent::System { kind, on, .. } => {
+                system_event_config(events, *kind, *on).cloned()
+            }
+            _ => None,
+        }
+    }
+
     fn remove_where(&mut self, pred: impl Fn(&DisplayItem) -> bool) {
         self.items.retain(|item| !pred(item));
     }
@@ -459,6 +474,7 @@ impl Engine {
                 return;
             }
         };
+        let look = Self::look_for(&self.events, &event);
         self.upsert(DisplayItem {
             id,
             source_id,
@@ -467,6 +483,7 @@ impl Engine {
             updated_ms: now_ms,
             expires_at_ms,
             event,
+            look,
         });
     }
 }
