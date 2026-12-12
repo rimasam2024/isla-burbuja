@@ -38,6 +38,24 @@ static LAST_SENT: Mutex<Vec<(String, String, u64, std::time::Instant)>> = Mutex:
 /// Clave de la última carátula enviada por aplicación.
 static LAST_ART: Mutex<Vec<(String, String, Option<u64>)>> = Mutex::new(Vec::new());
 
+/// Última carátula enviada por aplicación: la interfaz puede cargarse después
+/// del evento y la pide con `get_artworks`.
+static ART_DATA: Mutex<Vec<(String, Option<String>)>> = Mutex::new(Vec::new());
+
+pub fn artworks() -> std::collections::HashMap<String, Option<String>> {
+    ART_DATA
+        .lock()
+        .map(|v| v.iter().cloned().collect())
+        .unwrap_or_default()
+}
+
+fn remember_art(app: &str, art: &Option<String>) {
+    if let Ok(mut v) = ART_DATA.lock() {
+        v.retain(|(a, _)| a != app);
+        v.push((app.to_owned(), art.clone()));
+    }
+}
+
 #[derive(serde::Serialize, Clone)]
 struct Artwork {
     app: String,
@@ -308,7 +326,8 @@ fn sync_artwork(
     if same_track && has_art && !force {
         return;
     }
-    let art = props.Thumbnail().ok().and_then(|t| read_artwork(&t));
+    let thumb = props.Thumbnail();
+    let art = thumb.ok().and_then(|t| read_artwork(&t));
     let hash = art.as_deref().map(hash_art);
     if let Ok(mut v) = LAST_ART.lock() {
         v.retain(|(a, _, _)| a != app_name);
@@ -316,6 +335,7 @@ fn sync_artwork(
     }
     let unchanged = previous.as_ref().is_some_and(|(_, _, h)| *h == hash) && same_track;
     if !unchanged && !(previous.as_ref().is_some_and(|(_, _, h)| *h == hash)) {
+        remember_art(app_name, &art);
         let _ = app.emit(
             "island://artwork",
             Artwork {
@@ -324,6 +344,7 @@ fn sync_artwork(
             },
         );
     } else if !same_track && hash.is_none() {
+        remember_art(app_name, &None);
         let _ = app.emit(
             "island://artwork",
             Artwork {
@@ -371,8 +392,14 @@ fn elapsed_since_ms(updated_filetime: i64) -> u64 {
 
 /// Convierte la carátula en una URL `data:` lista para un `<img>`.
 fn read_artwork(reference: &IRandomAccessStreamReference) -> Option<String> {
-    let stream = reference.OpenReadAsync().ok()?.join().ok()?;
-    let size = u32::try_from(stream.Size().ok()?).ok()?;
+    let stream = match reference.OpenReadAsync().and_then(|op| op.join()) {
+        Ok(s) => s,
+        Err(e) => {
+            let _ = e;
+            return None;
+        }
+    };
+    let size = stream.Size().ok().and_then(|s| u32::try_from(s).ok())?;
     if size == 0 || size > MAX_ARTWORK_BYTES {
         return None;
     }

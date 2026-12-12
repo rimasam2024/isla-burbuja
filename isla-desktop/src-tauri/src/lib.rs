@@ -241,6 +241,15 @@ fn island_select(
     Ok(publish(state.inner(), snapshot))
 }
 
+/// Carátulas ya leídas (la interfaz puede haberse cargado después del evento).
+#[tauri::command]
+fn get_artworks() -> std::collections::HashMap<String, Option<String>> {
+    #[cfg(windows)]
+    return platform::windows::media::artworks();
+    #[cfg(not(windows))]
+    std::collections::HashMap::new()
+}
+
 /// Controles de transporte multimedia (`play_pause`, `next`, `previous`, `seek`).
 #[tauri::command]
 fn media_control(action: String, position_ms: Option<u64>, app: Option<String>) -> Result<(), String> {
@@ -487,6 +496,7 @@ pub fn run() {
             push_demo_event,
             get_snapshot,
             media_control,
+            get_artworks,
             get_config,
             set_config,
             get_theme,
