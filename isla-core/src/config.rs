@@ -10,9 +10,9 @@ use serde_json::Value;
 
 use crate::protocol::CoreError;
 use crate::schema::{
-    default_events, validate_animation, validate_appearance, validate_events, validate_placement,
-    validate_profiles, validate_visibility, AnimationConfig, AppearanceConfig, EventConfig,
-    HapticsConfig, Profile, VisibilityConfig,
+    complete_events, default_events, validate_animation, validate_appearance, validate_events,
+    validate_placement, validate_profiles, validate_visibility, AnimationConfig, AppearanceConfig,
+    EventConfig, HapticsConfig, Profile, VisibilityConfig,
 };
 
 /// Versión actual del esquema de configuración.
@@ -365,7 +365,11 @@ fn seed_profiles_from_android(value: &mut Value) {
     }
     let mut profiles = Vec::new();
     for orientation in ["portrait", "landscape"] {
-        let Some(placement) = obj.get("android").and_then(|a| a.get(orientation)) else {
+        let Some(placement) = obj
+            .get("android")
+            .and_then(|a| a.get(orientation))
+            .filter(|v| v.is_object())
+        else {
             continue;
         };
         profiles.push(serde_json::json!({
@@ -416,8 +420,9 @@ pub fn config_default() -> IslandConfig {
 pub fn config_from_json(json: String) -> Result<IslandConfig, CoreError> {
     let value: Value =
         serde_json::from_str(&json).map_err(|e| CoreError::InvalidJson { msg: e.to_string() })?;
-    let config: IslandConfig = serde_json::from_value(migrate(value)?)
+    let mut config: IslandConfig = serde_json::from_value(migrate(value)?)
         .map_err(|e| CoreError::InvalidJson { msg: e.to_string() })?;
+    complete_events(&mut config.events);
     config.validate()?;
     Ok(config)
 }

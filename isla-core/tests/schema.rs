@@ -161,3 +161,35 @@ fn old_file_without_new_sections_gets_defaults() {
     assert_eq!(config.animation, AnimationConfig::default());
     assert_eq!(config.events, event_catalog_default());
 }
+
+#[test]
+fn upsert_rejects_invalid_profile() {
+    let mut bad = profile(key(1, 2), 100.0);
+    bad.placement.width_dp = f32::NAN;
+    assert!(profile_upsert(vec![], bad).is_err());
+    let mut scale = profile(key(1, 2), 100.0);
+    scale.key.scale_percent = 0;
+    assert!(profile_upsert(vec![], scale).is_err());
+}
+
+#[test]
+fn v1_null_placement_does_not_create_a_profile() {
+    let json = r#"{"schema":1,"android":{"portrait":null}}"#;
+    // `null` no es un Placement válido: se rechaza igual que antes de la migración.
+    assert!(config_from_json(json.into()).is_err());
+}
+
+#[test]
+fn empty_events_list_is_completed_with_the_catalog() {
+    let config = config_from_json(
+        r#"{"schema":2,"events":[{"kind":"usb_connected","enabled":false}]}"#.into(),
+    )
+    .unwrap();
+    assert_eq!(config.events.len(), EventKind::ALL.len());
+    let usb = config
+        .events
+        .iter()
+        .find(|e| e.kind == EventKind::UsbConnected)
+        .unwrap();
+    assert!(!usb.enabled);
+}

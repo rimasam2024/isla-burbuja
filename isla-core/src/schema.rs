@@ -544,6 +544,16 @@ pub fn default_events() -> Vec<EventConfig> {
         .collect()
 }
 
+/// Añade, con sus valores por defecto, los eventos del catálogo que falten
+/// (p. ej. un archivo importado con `events: []`). No toca los que ya están.
+pub fn complete_events(events: &mut Vec<EventConfig>) {
+    for kind in EventKind::ALL {
+        if !events.iter().any(|e| e.kind == kind) {
+            events.push(EventConfig::new(kind));
+        }
+    }
+}
+
 #[uniffi::export(name = "event_catalog_default")]
 pub fn event_catalog_default() -> Vec<EventConfig> {
     default_events()
@@ -605,6 +615,7 @@ pub fn profile_upsert(profiles: Vec<Profile>, profile: Profile) -> Result<Vec<Pr
             profiles.push(profile);
         }
     }
+    validate_profiles(&profiles)?;
     Ok(profiles)
 }
 
