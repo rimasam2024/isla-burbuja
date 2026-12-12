@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 
 use crate::config::BehaviorConfig;
-use crate::protocol::{CallState, IslandEvent, Priority};
+use crate::protocol::{CallState, IslandEvent, Priority, SystemKind};
 
 /// Modo visual de la isla, de menor a mayor tamaño.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Enum)]
@@ -53,6 +53,10 @@ pub enum UserInput {
     Dismiss,
     /// Contraer sin descartar.
     Collapse,
+    /// Pasar a la siguiente tarjeta activa (carrusel).
+    Next,
+    /// Volver a la tarjeta activa anterior (carrusel).
+    Previous,
 }
 
 /// Elemento activo del scheduler.
@@ -69,6 +73,16 @@ pub struct DisplayItem {
     pub event: IslandEvent,
 }
 
+/// Pestaña de una tarjeta activa (una por fuente: Spotify, micrófono, VLC…).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
+pub struct TabEntry {
+    pub id: String,
+    pub slot: Slot,
+    /// Texto corto de la pestaña (nombre de la app o del sistema).
+    pub label: String,
+    pub selected: bool,
+}
+
 /// Estado que la UI debe pintar.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct IslandSnapshot {
@@ -76,6 +90,8 @@ pub struct IslandSnapshot {
     pub current: Option<DisplayItem>,
     /// Elementos activos que esperan detrás del actual.
     pub queued: u32,
+    /// Una pestaña por tarjeta activa, en orden estable de llegada.
+    pub tabs: Vec<TabEntry>,
     /// Próximo instante (ms) en que hay que llamar a `tick`, si lo hay.
     pub next_deadline_ms: Option<u64>,
 }
@@ -87,6 +103,8 @@ pub struct Engine {
     items: Vec<DisplayItem>,
     mode: IslandMode,
     current_id: Option<String>,
+    /// Tarjeta elegida a mano con las flechas; se suelta si llega contenido nuevo.
+    pinned_id: Option<String>,
     mode_since_ms: u64,
 }
 
@@ -97,6 +115,7 @@ impl Engine {
             items: Vec::new(),
             mode: IslandMode::Idle,
             current_id: None,
+            pinned_id: None,
             mode_since_ms: 0,
         }
     }
@@ -137,6 +156,24 @@ impl Engine {
                 self.set_mode(next, now_ms)
             }
             UserInput::LongPress if has_item => self.set_mode(IslandMode::Expanded, now_ms),
+            UserInput::Next | UserInput::Previous if self.items.len() > 1 => {
+                // Mismo orden que las pestañas (orden de llegada).
+                let order: Vec<String> = self.items.iter().map(|i| i.id.clone()).collect();
+                let at = self
+                    .current_id
+                    .as_ref()
+                    .and_then(|id| order.iter().position(|x| x == id))
+                    .unwrap_or(0);
+                let n = order.len();
+                let to = if input == UserInput::Next {
+                    (at + 1) % n
+                } else {
+                    (at + n - 1) % n
+                };
+                self.pinned_id = Some(order[to].clone());
+                self.current_id = Some(order[to].clone());
+                self.mode_since_ms = now_ms;
+            }
             UserInput::Dismiss => {
                 if let Some(id) = self.current_id.clone() {
                     let is_call = self.current().is_some_and(|item| item.slot == Slot::Call);
@@ -150,6 +187,20 @@ impl Engine {
             }
             _ => {}
         }
+        self.snapshot(now_ms)
+    }
+
+    /// Elige la tarjeta de una pestaña. Se mantiene hasta que llegue contenido nuevo.
+    pub fn select(&mut self, id: &str, now_ms: u64) -> IslandSnapshot {
+        self.expire(now_ms);
+        if self.items.iter().any(|item| item.id == id) {
+            self.pinned_id = Some(id.to_owned());
+            self.current_id = Some(id.to_owned());
+            if self.mode == IslandMode::Idle || self.mode == IslandMode::Mini {
+                self.set_mode(IslandMode::Compact, now_ms);
+            }
+        }
+        self.reconcile(now_ms);
         self.snapshot(now_ms)
     }
 
@@ -178,6 +229,16 @@ impl Engine {
             mode: self.mode,
             current: self.current().cloned(),
             queued: self.items.len().saturating_sub(1) as u32,
+            tabs: self
+                .items
+                .iter()
+                .map(|item| TabEntry {
+                    id: item.id.clone(),
+                    slot: item.slot,
+                    label: tab_label(&item.event),
+                    selected: self.current_id.as_deref() == Some(item.id.as_str()),
+                })
+                .collect(),
             next_deadline_ms,
         }
     }
@@ -203,10 +264,28 @@ impl Engine {
             .then(|| self.mode_since_ms.saturating_add(self.behavior.settle_ms))
     }
 
+    /// Categoría efectiva para elegir tarjeta. Un aviso de sistema temporal
+    /// (conectar auriculares, batería…) debe verse aunque suene música; al
+    /// caducar, la multimedia vuelve a ocupar la isla.
+    fn rank_slot(item: &DisplayItem) -> Slot {
+        if item.slot == Slot::System && item.expires_at_ms.is_some() {
+            Slot::Notification
+        } else {
+            item.slot
+        }
+    }
+
     fn best(&self) -> Option<&DisplayItem> {
+        if let Some(pinned) = self
+            .pinned_id
+            .as_ref()
+            .and_then(|id| self.items.iter().find(|i| &i.id == id))
+        {
+            return Some(pinned);
+        }
         self.items
             .iter()
-            .max_by_key(|item| (item.slot, item.priority, item.updated_ms))
+            .max_by_key(|item| (Self::rank_slot(item), item.priority, item.updated_ms))
     }
 
     fn reconcile(&mut self, now_ms: u64) {
@@ -257,7 +336,11 @@ impl Engine {
             .find(|existing| existing.id == item.id)
         {
             Some(existing) => *existing = item,
-            None => self.items.push(item),
+            None => {
+                // Contenido nuevo: deja de mandar la elección manual.
+                self.pinned_id = None;
+                self.items.push(item);
+            }
         }
     }
 
@@ -299,17 +382,25 @@ impl Engine {
                 }
                 (key, id.clone(), Slot::Call, Priority::Critical, None)
             }
-            IslandEvent::System { kind, .. } => {
+            IslandEvent::System { kind, on, .. } => {
                 let name = serde_json::to_value(kind)
                     .ok()
                     .and_then(|v| v.as_str().map(str::to_owned))
                     .unwrap_or_default();
+                let key = format!("system:{name}");
+                // Micrófono y cámara siguen en uso hasta que se liberan: su pestaña
+                // no caduca y desaparece cuando dejan de usarse.
+                let sticky = matches!(kind, SystemKind::Microphone | SystemKind::Camera);
+                if sticky && !*on {
+                    self.remove_where(|item| item.id == key);
+                    return;
+                }
                 (
-                    format!("system:{name}"),
+                    key,
                     name,
                     Slot::System,
                     Priority::Low,
-                    after(b.system_ms),
+                    if sticky { None } else { after(b.system_ms) },
                 )
             }
             IslandEvent::Provider { card } => {
@@ -345,6 +436,32 @@ impl Engine {
     }
 }
 
+fn system_name(kind: SystemKind) -> &'static str {
+    match kind {
+        SystemKind::Battery => "Batería",
+        SystemKind::Charging => "Carga",
+        SystemKind::Bluetooth => "Bluetooth",
+        SystemKind::Usb => "USB",
+        SystemKind::Wifi => "Wi-Fi",
+        SystemKind::Location => "Ubicación",
+        SystemKind::PowerSaver => "Ahorro",
+        SystemKind::Unlock => "Desbloqueo",
+        SystemKind::Microphone => "Micro",
+        SystemKind::Camera => "Cámara",
+    }
+}
+
+fn tab_label(event: &IslandEvent) -> String {
+    match event {
+        IslandEvent::Media { app, .. } | IslandEvent::Notification { app, .. } => app.clone(),
+        IslandEvent::Progress { label, .. } => label.clone(),
+        IslandEvent::Call { caller, .. } => caller.clone(),
+        IslandEvent::System { kind, .. } => system_name(*kind).to_owned(),
+        IslandEvent::Provider { card } => card.provider.clone(),
+        IslandEvent::Dismiss { .. } => String::new(),
+    }
+}
+
 /// Envoltorio con estado compartido para Kotlin/Swift.
 #[derive(uniffi::Object)]
 pub struct IslandEngine {
@@ -373,6 +490,10 @@ impl IslandEngine {
 
     pub fn input(&self, input: UserInput, now_ms: u64) -> IslandSnapshot {
         self.with(|e| e.input(input, now_ms))
+    }
+
+    pub fn select(&self, id: String, now_ms: u64) -> IslandSnapshot {
+        self.with(|e| e.select(&id, now_ms))
     }
 
     pub fn tick(&self, now_ms: u64) -> IslandSnapshot {

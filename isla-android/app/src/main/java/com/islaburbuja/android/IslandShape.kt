@@ -2,6 +2,9 @@ package com.islaburbuja.android
 
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -15,7 +18,19 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextOverflow
 import uniffi.isla_core.AndroidStyle
+import uniffi.isla_core.IslandEvent
 import uniffi.isla_core.IslandMode
 import uniffi.isla_core.MotionStyle
 import uniffi.isla_core.UserInput
@@ -28,6 +43,11 @@ fun IslandShape(
     motion: MotionStyle,
     modifier: Modifier = Modifier,
     title: String = "Isla Burbuja",
+    subtitle: String = "",
+    event: IslandEvent? = null,
+    onMediaAction: (String, String) -> Unit = { _, _ -> },
+    onReply: (String, String) -> Unit = { _, _ -> },
+    onFocusable: (Boolean) -> Unit = {},
     onInput: (UserInput) -> Unit = {},
 ) {
     val tokens = motionTokens(motion).spatialDefault
@@ -52,29 +72,148 @@ fun IslandShape(
     val shapeModifier = modifier.then(gestures)
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
-    when (style) {
-        AndroidStyle.CAPSULE, AndroidStyle.MINI_CAPSULE -> Surface(
+    val glyph = eventGlyph(event)
+    val fraction = eventFraction(event)
+
+    if (mode == IslandMode.EXPANDED) {
+        // Desplegada, todos los estilos muestran la misma tarjeta; cambia solo la forma en reposo.
+        Surface(
             modifier = shapeModifier,
-            shape = RoundedCornerShape(percent = 50),
+            shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface,
             tonalElevation = 4.dp,
         ) {
-            Text(if (mode == IslandMode.EXPANDED) title else "", modifier = Modifier.androidxComposeSize(if (style == AndroidStyle.MINI_CAPSULE) 36f else 110f, expanded))
+            if (event is IslandEvent.Media || (event is IslandEvent.Notification && event.canReply)) {
+                IslandControls(title, event, onMediaAction, onReply, onFocusable)
+            } else {
+                androidx.compose.foundation.layout.Column(
+                    Modifier.fillMaxSize().padding(horizontal = 18.dp),
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                ) {
+                    Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                    if (subtitle.isNotBlank()) Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
-        AndroidStyle.CIRCLES -> Canvas(shapeModifier.androidxComposeSize(110f, expanded)) {
-            val radius = size.minDimension * 0.23f
-            drawCircle(primary, radius, center.copy(x = size.width * 0.25f))
-            drawCircle(secondary, radius, center.copy(x = size.width * 0.75f))
+        return
+    }
+
+    val active = mode != IslandMode.IDLE
+    when (style) {
+        // Cápsula: píldora del ancho calibrado; en modo compacto enseña el título.
+        AndroidStyle.CAPSULE -> androidx.compose.foundation.layout.Box(shapeModifier, contentAlignment = Alignment.Center) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(if (active) 1f else 0.7f).fillMaxHeight(if (active) 1f else 0.8f),
+                shape = RoundedCornerShape(percent = 50),
+                color = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                tonalElevation = 4.dp,
+            ) {
+                if (active) Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(glyph, Modifier.padding(end = 8.dp))
+                    Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                }
+            }
         }
-        AndroidStyle.ARCS -> Canvas(shapeModifier.androidxComposeSize(110f, expanded)) {
-            drawArc(primary, 200f, 140f, false, style = Stroke(width = 5.dp.toPx()))
-            drawArc(secondary, 20f, 140f, false, style = Stroke(width = 5.dp.toPx()))
+        // Mini cápsula: una pastilla pequeña que solo indica actividad, sin texto.
+        AndroidStyle.MINI_CAPSULE -> androidx.compose.foundation.layout.Box(shapeModifier, contentAlignment = Alignment.Center) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(if (active) 0.42f else 0.3f).fillMaxHeight(if (active) 0.7f else 0.5f),
+                shape = RoundedCornerShape(percent = 50),
+                color = if (active) primary else MaterialTheme.colorScheme.surface,
+                contentColor = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                tonalElevation = 4.dp,
+            ) {
+                if (active) androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(glyph, style = MaterialTheme.typography.labelMedium) }
+            }
+        }
+        // Círculos: uno a cada lado del recorte de la cámara.
+        AndroidStyle.CIRCLES -> androidx.compose.foundation.layout.BoxWithConstraints(shapeModifier) {
+            val d = if (active) maxHeight else maxHeight * 0.55f
+            Row(Modifier.fillMaxSize(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.foundation.layout.Box(Modifier.size(d).background(primary, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+                    if (active) Text(glyph, color = MaterialTheme.colorScheme.onPrimary)
+                }
+                androidx.compose.foundation.layout.Box(Modifier.size(d).background(secondary, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+                    if (active && fraction != null) Text("${(fraction * 100).toInt()}", color = MaterialTheme.colorScheme.onSecondary, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+        // Arcos: dos arcos a los lados; con progreso o multimedia, el de la derecha avanza.
+        AndroidStyle.ARCS -> Canvas(shapeModifier) {
+            val stroke = 4.dp.toPx()
+            val side = size.height - stroke
+            val alpha = if (active) 1f else 0.45f
+            val arcSize = androidx.compose.ui.geometry.Size(side, side)
+            drawArc(primary.copy(alpha = alpha), 110f, 140f, false, androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2), arcSize, style = Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+            val sweep = 140f * (if (active) (fraction ?: 1f) else 1f).coerceIn(0.05f, 1f)
+            drawArc(secondary.copy(alpha = alpha), 70f - sweep, sweep, false, androidx.compose.ui.geometry.Offset(size.width - side - stroke / 2, stroke / 2), arcSize, style = Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
         }
     }
+}
+
+private fun eventGlyph(event: IslandEvent?) = when (event) {
+    is IslandEvent.Media -> "\u266B"
+    is IslandEvent.Call -> "\u260E"
+    is IslandEvent.Progress -> "\u2193"
+    is IslandEvent.System -> "\u26A1"
+    null -> ""
+    else -> "\u25CF"
+}
+
+private fun eventFraction(event: IslandEvent?): Float? = when (event) {
+    is IslandEvent.Progress -> event.fraction
+    is IslandEvent.Media -> if (event.durationMs > 0uL) (event.positionMs.toFloat() / event.durationMs.toFloat()).coerceIn(0f, 1f) else null
+    else -> null
 }
 
 private fun Modifier.androidxComposeSize(width: Float, factor: Float) = this.then(
     Modifier.size(width.dp * factor, 36.dp * factor)
 )
 
+
+/** Controles dentro de la cápsula: transporte multimedia o campo de respuesta rápida. */
+@Composable
+private fun IslandControls(
+    title: String,
+    event: IslandEvent,
+    onMediaAction: (String, String) -> Unit,
+    onReply: (String, String) -> Unit,
+    onFocusable: (Boolean) -> Unit,
+) {
+    Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        when (event) {
+            is IslandEvent.Media -> {
+                Text(title, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val app = event.app
+                Text("\u23EE", Modifier.clickable { onMediaAction(app, "previous") }.padding(8.dp))
+                Text(if (event.playing) "\u23F8" else "\u25B6", Modifier.clickable { onMediaAction(app, "play_pause") }.padding(8.dp))
+                Text("\u23ED", Modifier.clickable { onMediaAction(app, "next") }.padding(8.dp))
+            }
+            is IslandEvent.Notification -> {
+                var text by remember { mutableStateOf("") }
+                // El campo necesita teclado: mientras está en pantalla la ventana puede tomar el foco.
+                DisposableEffect(Unit) {
+                    onFocusable(true)
+                    onDispose { onFocusable(false) }
+                }
+                BasicTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = MaterialTheme.colorScheme.onSurface),
+                    modifier = Modifier.weight(1f),
+                )
+                Text("\u27A4", Modifier.clickable {
+                    if (text.isNotBlank()) { onReply(event.id, text); text = "" }
+                }.padding(8.dp))
+            }
+            else -> Unit
+        }
+    }
+}
+
+/** Tamaño de la ventana: desplegada necesita más sitio que la cápsula en reposo. */
+fun islandSizeDp(width: Float, height: Float, expanded: Boolean): Pair<Float, Float> =
+    if (expanded) maxOf(width, 300f) to maxOf(height, 84f) else width to height

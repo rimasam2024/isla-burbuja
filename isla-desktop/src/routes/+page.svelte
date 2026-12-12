@@ -2,72 +2,218 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
+  import { fly } from "svelte/transition";
+  import { cubicOut } from "svelte/easing";
 
-  type Snapshot = { mode: "idle" | "mini" | "compact" | "expanded"; current: { event: Record<string, unknown> } | null; queued: number };
-  let snapshot = $state<Snapshot>({ mode: "idle", current: null, queued: 0 });
+  type Tab = { id: string; slot: string; label: string; selected: boolean };
+  type Snapshot = { mode: "idle" | "mini" | "compact" | "expanded"; tabs: Tab[]; current: { id: string; updated_ms: number; event: Record<string, unknown> } | null; queued: number };
+  let snapshot = $state<Snapshot>({ mode: "idle", tabs: [], current: null, queued: 0 });
   let themeStyle: HTMLStyleElement;
   let icon = $derived(String(snapshot.current?.event.type ?? "media"));
   let card = $derived((snapshot.current?.event.card as Record<string, unknown> | undefined) ?? {});
-  let title = $derived(String(snapshot.current?.event.title ?? snapshot.current?.event.label ?? snapshot.current?.event.caller ?? card.title ?? (icon === "system" ? "Aviso del sistema" : "Isla Burbuja")));
-  let subtitle = $derived(String(snapshot.current?.event.artist ?? snapshot.current?.event.body ?? snapshot.current?.event.app ?? card.subtitle ?? card.provider ?? ""));
+  const systemNames: Record<string, [string, string]> = {
+    battery: ["Batería", "Batería"], charging: ["Cargando", "Sin cargador"], bluetooth: ["Bluetooth conectado", "Bluetooth desconectado"],
+    usb: ["USB conectado", "USB desconectado"], wifi: ["Wi-Fi conectado", "Wi-Fi desconectado"], location: ["Ubicación en uso", "Ubicación libre"],
+    power_saver: ["Ahorro de batería activado", "Ahorro de batería desactivado"], unlock: ["Desbloqueado", "Bloqueado"],
+    microphone: ["Micrófono en uso", "Micrófono libre"], camera: ["Cámara en uso", "Cámara libre"],
+  };
+  let systemTitle = $derived.by(() => {
+    const e = snapshot.current?.event;
+    if (!e || e.type !== "system") return null;
+    const names = systemNames[String(e.kind)] ?? ["Aviso del sistema", "Aviso del sistema"];
+    const text = e.kind === "battery" && typeof e.value === "number" ? `Batería ${Math.round(e.value)} %` : names[e.on ? 0 : 1];
+    return text;
+  });
+  let title = $derived(systemTitle ?? String(snapshot.current?.event.title ?? snapshot.current?.event.label ?? snapshot.current?.event.caller ?? card.title ?? "Isla Burbuja"));
+  let subtitle = $derived(icon === "system" ? String(snapshot.current?.event.label ?? "") : String(snapshot.current?.event.artist ?? snapshot.current?.event.body ?? snapshot.current?.event.app ?? card.subtitle ?? card.provider ?? ""));
   let progress = $derived(Number(snapshot.current?.event.fraction ?? 0));
+  let artworks = $state<Record<string, string | null>>({});
+  let now = $state(Date.now());
+  let media = $derived(snapshot.current?.event.type === "media" ? snapshot.current.event : null);
+  let artwork = $derived(media ? (artworks[String(media.app)] ?? null) : null);
+  let playing = $derived(Boolean(media?.playing));
+  let duration = $derived(Number(media?.duration_ms ?? 0));
+  let position = $derived.by(() => {
+    if (!media) return 0;
+    const base = Number(media.position_ms ?? 0) + (playing ? now - (snapshot.current?.updated_ms ?? now) : 0);
+    return Math.max(0, duration > 0 ? Math.min(base, duration) : base);
+  });
+  let mediaFraction = $derived(duration > 0 ? position / duration : 0);
+
+  // El reloj solo corre mientras se ve la tarjeta de un reproductor sonando.
+  $effect(() => {
+    if (!(playing && snapshot.mode === "expanded")) return;
+    now = Date.now();
+    const timer = setInterval(() => now = Date.now(), 250);
+    return () => clearInterval(timer);
+  });
+
+  const asked = new Set<string>();
+  function loadArtworks() {
+    void invoke<Record<string, string | null>>("get_artworks").then((all) => { artworks = { ...artworks, ...all }; });
+  }
+  // Si se muestra un reproductor sin carátula conocida, se pide por si el evento llegó antes que la interfaz.
+  $effect(() => {
+    const app = media ? String(media.app) : null;
+    if (app && artworks[app] === undefined && !asked.has(app)) { asked.add(app); loadArtworks(); }
+  });
+
+  function clock(ms: number) {
+    const total = Math.floor(ms / 1000);
+    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+  }
+  function control(event: Event, action: string, positionMs?: number) {
+    event.stopPropagation();
+    void invoke("media_control", { action, positionMs, app: media ? String(media.app) : undefined });
+  }
+  function seek(event: MouseEvent) {
+    event.stopPropagation();
+    if (duration <= 0) return;
+    const bar = event.currentTarget as HTMLElement;
+    const rect = bar.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    void invoke("media_control", { action: "seek", positionMs: Math.round(ratio * duration), app: media ? String(media.app) : undefined });
+  }
 
   onMount(() => {
     themeStyle = document.createElement("style");
     document.head.append(themeStyle);
     const stops: Array<() => void> = [];
-    listen<Snapshot>("island://snapshot", (event) => snapshot = event.payload).then((stop) => stops.push(stop));
-    listen<string>("island://theme", (event) => themeStyle.textContent = event.payload).then((stop) => stops.push(stop));
+    let disposed = false;
+    const keep = (stop: () => void) => (disposed ? stop() : stops.push(stop));
+    listen<Snapshot>("island://snapshot", (event) => snapshot = event.payload).then(keep);
+    listen<{ app: string; art: string | null }>("island://artwork", (event) => artworks[event.payload.app] = event.payload.art).then(keep);
+    listen<string>("island://theme", (event) => themeStyle.textContent = event.payload).then(keep);
     invoke<string>("get_theme").then((value) => themeStyle.textContent = value);
+    loadArtworks();
     invoke<Snapshot>("get_snapshot").then((value) => snapshot = value);
-    invoke("push_demo_event", { kind: "media" }).then((value) => snapshot = value as Snapshot);
-    return () => { stops.forEach((stop) => stop()); themeStyle.remove(); };
+    return () => { disposed = true; stops.forEach((stop) => stop()); themeStyle.remove(); };
   });
 
+  let dir = $state(1);
+  function selectTab(event: Event, id: string) {
+    event.stopPropagation();
+    const from = snapshot.tabs.findIndex((t) => t.selected);
+    const to = snapshot.tabs.findIndex((t) => t.id === id);
+    dir = to >= from ? 1 : -1;
+    void invoke<Snapshot>("island_select", { id }).then((value) => snapshot = value);
+  }
+  function step(event: Event, input: "next" | "previous") {
+    event.stopPropagation();
+    dir = input === "next" ? 1 : -1;
+    void invoke<Snapshot>("island_input", { input }).then((value) => snapshot = value);
+  }
+  function tabIcon(tab: Tab) {
+    const name = tab.label.toLocaleLowerCase("es");
+    if (tab.id.startsWith("media:")) return "♫";
+    if (tab.slot === "call") return "☎";
+    if (tab.slot === "notification") return "●";
+    if (tab.slot === "progress") return "↓";
+    if (name.startsWith("micro")) return "🎙";
+    if (name.startsWith("cámara")) return "📷";
+    if (name === "bluetooth") return "ᛒ";
+    if (name === "usb") return "⏏";
+    if (name === "batería" || name === "carga") return "🔋";
+    return "•";
+  }
+  // Desplegada, la isla solo se cierra al sacar el ratón: un clic suelto no debe contraerla.
+  function tapIsland() { if (snapshot.mode !== "expanded") send("tap"); }
   function send(input: string) { void invoke("island_input", { input }).then((value) => snapshot = value as Snapshot); }
 </script>
 
 <svelte:head><title>Isla Burbuja</title></svelte:head>
 
-<div class="island" class:expanded={snapshot.mode === "expanded"} class:compact={snapshot.mode === "compact"} class:mini={snapshot.mode === "mini"} onmouseenter={() => send("hover_enter")} onmouseleave={() => send("hover_leave")} onclick={() => send("tap")} onkeydown={(event) => event.key === "Enter" && send("tap")} tabindex="0" role="button" aria-label="Isla Burbuja" aria-live="polite">
+<div class="island" class:expanded={snapshot.mode === "expanded"} class:compact={snapshot.mode === "compact"} class:mini={snapshot.mode === "mini"} onmouseenter={() => send("hover_enter")} onmouseleave={() => send("hover_leave")} onclick={tapIsland} onkeydown={(event) => event.key === "Enter" && tapIsland()} tabindex="0" role="button" aria-label="Isla Burbuja" aria-live="polite">
   <div class="capsule" aria-hidden="true"><span></span></div>
   {#if snapshot.mode === "mini"}<div class="indicator" aria-label="Hay contenido activo"></div>{/if}
   {#if snapshot.current && snapshot.mode === "compact"}
     <div class="compact-content"><span class="icon">{icon === "media" ? "♫" : icon === "call" ? "☎" : "●"}</span><span>{title}</span></div>
   {/if}
   {#if snapshot.current && snapshot.mode === "expanded"}
-    <section class="card">
-      <div class="icon large">{icon === "media" ? "♫" : icon === "call" ? "☎" : icon === "notification" ? "●" : "↗"}</div>
-      <div class="content"><p class="eyebrow">{icon === "media" ? "REPRODUCIENDO" : icon === "call" ? "LLAMADA" : icon === "notification" ? "NOTIFICACIÓN" : icon === "system" ? "SISTEMA" : icon === "provider" ? String(card.provider ?? "PROVEEDOR").toLocaleUpperCase("es") : "EN CURSO"}</p><h1>{title}</h1><p class="subtitle">{subtitle}</p>
+    <section class="card" class:media={media !== null}>
+      {#key snapshot.current.id}
+      <div class="body" in:fly={{ x: dir * 44, duration: 260, easing: cubicOut }}>
+      {#if media}
+        <div class="art">{#if artwork}<img src={artwork} alt="" />{:else}♫{/if}</div>
+        <div class="content">
+          <p class="eyebrow">{String(media.app ?? "REPRODUCIENDO").toLocaleUpperCase("es")}</p>
+          <h1>{title}</h1><p class="subtitle">{subtitle}</p>
+          <div class="seek" role="slider" tabindex="-1" aria-label="Posición" aria-valuemin="0" aria-valuemax={duration} aria-valuenow={position} onclick={seek} onkeydown={() => {}}>
+            <span style={`transform: scaleX(${mediaFraction})`}></span>
+          </div>
+          <div class="transport">
+            <span class="time">{clock(position)}</span>
+            <button type="button" aria-label="Anterior" onclick={(e) => control(e, "previous")}>⏮</button>
+            <button type="button" class="main" aria-label={playing ? "Pausar" : "Reproducir"} onclick={(e) => control(e, "play_pause")}>{playing ? "⏸" : "▶"}</button>
+            <button type="button" aria-label="Siguiente" onclick={(e) => control(e, "next")}>⏭</button>
+            <span class="time">{duration > 0 ? clock(duration) : "--:--"}</span>
+          </div>
+        </div>
+      {:else}
+      <div class="icon large">{icon === "call" ? "☎" : icon === "notification" ? "●" : "↗"}</div>
+      <div class="content"><p class="eyebrow">{icon === "call" ? "LLAMADA" : icon === "notification" ? "NOTIFICACIÓN" : icon === "system" ? "SISTEMA" : icon === "provider" ? String(card.provider ?? "PROVEEDOR").toLocaleUpperCase("es") : "EN CURSO"}</p><h1>{title}</h1><p class="subtitle">{subtitle}</p>
         {#if icon === "progress" || card.progress !== undefined}<div class="progress"><span style={`transform: scaleX(${Math.max(0, Math.min(1, Number(card.progress ?? progress)))})`}></span></div>{/if}
       </div>
-      {#if snapshot.queued > 0}<span class="queued">+{snapshot.queued}</span>{/if}
+      {/if}
+      </div>
+      {/key}
+      {#if snapshot.tabs.length > 1}
+        <div class="tabs" role="tablist" aria-label="Fuentes activas">
+          {#each snapshot.tabs as tab (tab.id)}
+            <button type="button" role="tab" class="tab" class:on={tab.selected} aria-selected={tab.selected} onpointerdown={(e) => selectTab(e, tab.id)} onclick={(e) => e.stopPropagation()}>
+              <span class="tab-icon" aria-hidden="true">{tabIcon(tab)}</span><span class="tab-label">{tab.label}</span>
+            </button>
+          {/each}
+        </div>
+        <button type="button" class="arrow prev" aria-label="Fuente anterior" onpointerdown={(e) => step(e, "previous")} onclick={(e) => e.stopPropagation()}>‹</button>
+        <button type="button" class="arrow next" aria-label="Fuente siguiente" onpointerdown={(e) => step(e, "next")} onclick={(e) => e.stopPropagation()}>›</button>
+      {/if}
     </section>
   {/if}
 </div>
 
 <style>
   :global(*) { box-sizing: border-box; }
-  :global(html, body) { width: 420px; height: 160px; margin: 0; overflow: hidden; background: transparent !important; color: var(--ib-color-on-surface); font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
+  :global(html, body) { width: 420px; height: 200px; margin: 0; overflow: hidden; background: transparent !important; color: var(--ib-color-on-surface); font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
   :global(body) { user-select: none; }
-  .island { position: relative; width: 420px; height: 160px; margin: 0 auto; display: flex; justify-content: center; align-items: flex-start; contain: layout paint; }
-  .capsule { position: absolute; z-index: 2; top: 0; width: 180px; height: 36px; border-radius: 0 0 20px 20px; background: var(--ib-color-surface-container-highest); transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
+  .island { position: relative; width: 420px; height: 200px; margin: 0 auto; display: flex; justify-content: center; align-items: flex-start; contain: layout paint; }
+  .capsule { pointer-events: none; position: absolute; z-index: 2; top: 0; width: 180px; height: 36px; border-radius: 0 0 20px 20px; background: var(--ib-color-surface-container-highest); transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
   .capsule span { display: block; width: 32px; height: 4px; margin: 8px auto; border-radius: 10px; background: var(--ib-color-primary); }
-  .card { position: absolute; top: 0; left: 10px; width: 400px; height: 140px; display: flex; align-items: center; gap: 18px; padding: 48px 24px 18px; background: var(--ib-color-surface-container); border: 1px solid var(--ib-color-outline-variant); border-radius: 0 0 28px 28px; box-shadow: 0 16px 38px color-mix(in srgb, var(--ib-color-shadow) 30%, transparent); opacity: 0; transform: translateY(-12px) scale(.96); transform-origin: top center; transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
+  .card { position: absolute; top: 0; left: 10px; width: 400px; height: 180px; display: flex; align-items: center; gap: 18px; padding: 52px 44px 16px; background: var(--ib-color-surface-container); border: 1px solid var(--ib-color-outline-variant); border-radius: 0 0 28px 28px; box-shadow: 0 16px 38px color-mix(in srgb, var(--ib-color-shadow) 30%, transparent); opacity: 0; transform: translateY(-12px) scale(.96); transform-origin: top center; transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
   .expanded .card { opacity: 1; transform: translateY(0) scale(1); }
   .expanded .capsule { opacity: 0; transform: translateY(-8px); }
   .compact .capsule, .mini .capsule { opacity: 0; transform: translateY(-8px); }
   .compact-content { display: flex; align-items: center; gap: 10px; max-width: 290px; margin-top: 6px; padding: 9px 18px; border-radius: 0 0 18px 18px; background: var(--ib-color-surface-container); color: var(--ib-color-on-surface); }
   .compact-content > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .indicator { position: absolute; top: 8px; width: 36px; height: 8px; border-radius: 9px; background: var(--ib-color-primary); }
+  .indicator { pointer-events: none; position: absolute; top: 8px; width: 36px; height: 8px; border-radius: 9px; background: var(--ib-color-primary); }
   .icon { width: 28px; height: 28px; flex: 0 0 auto; display: grid; place-items: center; color: var(--ib-color-on-primary-container); background: var(--ib-color-primary-container); border-radius: 50%; }
   .large { width: 64px; height: 64px; font-size: 30px; border-radius: 18px; }
-  .content { min-width: 0; flex: 1; }
+  .content { min-width: 0; flex: 1; display: flex; flex-direction: column; justify-content: center; }
   .eyebrow { margin: 0 0 7px; color: var(--ib-color-primary); font-size: 9px; letter-spacing: .16em; font-weight: 700; }
   h1 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 20px; letter-spacing: -.03em; }
   .subtitle { margin: 4px 0 0; color: var(--ib-color-on-surface-variant); font-size: 13px; }
   .progress { height: 4px; margin-top: 10px; overflow: hidden; border-radius: 4px; background: var(--ib-color-surface-container-highest); }
   .progress span { display: block; width: 100%; height: 100%; transform-origin: left center; background: var(--ib-color-primary); }
-  .queued { color: var(--ib-color-on-surface-variant); }
+  .art { width: 96px; height: 96px; align-self: center; flex: 0 0 auto; display: grid; place-items: center; overflow: hidden; font-size: 30px; border-radius: 16px; color: var(--ib-color-on-primary-container); background: var(--ib-color-primary-container); }
+  .art img { width: 100%; height: 100%; object-fit: cover; }
+  .media .subtitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .seek { height: 14px; margin-top: 6px; padding: 5px 0; box-sizing: border-box; border-radius: 4px; background: var(--ib-color-surface-container-highest); background-clip: content-box; cursor: pointer; overflow: hidden; }
+  .seek span { display: block; width: 100%; height: 4px; border-radius: 4px; transform-origin: left center; background: var(--ib-color-primary); }
+  .transport { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .transport button { width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--ib-color-on-surface); font-size: 14px; cursor: pointer; }
+  .transport button:hover { background: var(--ib-color-surface-container-highest); }
+  .transport .main { background: var(--ib-color-primary); color: var(--ib-color-on-primary); }
+  .time { min-width: 40px; text-align: center; color: var(--ib-color-on-surface-variant); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .tabs { position: absolute; top: 6px; left: 50%; max-width: 392px; transform: translateX(-50%); display: flex; align-items: stretch; gap: 3px; padding: 3px; border-radius: 20px; background: var(--ib-color-surface-container-highest); }
+  .tab { flex: 1 1 auto; min-width: 44px; max-width: 120px; height: 32px; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 12px; border: 0; border-radius: 16px; background: transparent; color: var(--ib-color-on-surface-variant); font-size: 12px; cursor: pointer; }
+  .tab:hover { color: var(--ib-color-on-surface); background: color-mix(in srgb, var(--ib-color-primary) 14%, transparent); }
+  .tab.on { background: var(--ib-color-primary); color: var(--ib-color-on-primary); }
+  .arrow { position: absolute; top: 96px; width: 30px; height: 56px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 15px; background: color-mix(in srgb, var(--ib-color-surface-container-highest) 80%, transparent); color: var(--ib-color-on-surface); font-size: 22px; line-height: 1; cursor: pointer; }
+  .arrow.prev { left: 6px; } .arrow.next { right: 6px; }
+  .body { flex: 1; min-width: 0; display: flex; align-items: center; gap: 16px; }
+  .arrow:hover { background: color-mix(in srgb, var(--ib-color-primary) 22%, transparent); }
+  .tab > span { pointer-events: none; }
+  .tab-icon { width: 16px; display: inline-grid; place-items: center; font-size: 13px; line-height: 1; }
+  .tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; } }
 </style>

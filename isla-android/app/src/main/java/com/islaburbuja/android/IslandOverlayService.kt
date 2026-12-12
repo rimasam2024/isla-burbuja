@@ -63,8 +63,11 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
             } else if (intent.action == ACTION_DEMO) {
                 val now = System.currentTimeMillis().toULong()
                 val demo = intent.getStringExtra("event")
+                // Las demos se excluyen entre sí: la llamada tiene más prioridad y taparía al resto.
+                val demoIds = listOf("media:demo", "demo-notification", "demo-call", "demo-progress")
+                demoIds.forEach { engine.pushEvent(IslandEvent.Dismiss(it), now) }
                 if (demo == "dismiss") {
-                    updateSnapshot(engine.input(UserInput.DISMISS, now))
+                    updateSnapshot(engine.snapshot(now))
                     return
                 }
                 val event = when (demo) {
@@ -75,6 +78,9 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
                     else -> return
                 }
                 updateSnapshot(engine.pushEvent(event, now))
+            } else if (intent.action == IslandNotificationListener.ACTION_EVENT) {
+                val event = IslandNotificationListener.eventFromIntent(intent) ?: return
+                updateSnapshot(engine.pushEvent(event, System.currentTimeMillis().toULong()))
             }
         }
     }
@@ -94,13 +100,19 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
             setContent {
                 IslandTheme(config) {
                     val placement = currentPlacement()
+                    val (sizeW, sizeH) = islandSizeDp(placement.widthDp, placement.heightDp, snapshot?.mode == IslandMode.EXPANDED)
                     IslandShape(
                         style = config.android.style,
                         mode = snapshot?.mode ?: IslandMode.IDLE,
                         motion = config.theme.motion,
-                        modifier = ModifierIslandSize(placement.widthDp, placement.heightDp),
+                        modifier = ModifierIslandSize(sizeW, sizeH),
                         title = snapshot?.current?.let { displayTitle(it.event) } ?: "Isla Burbuja",
+                        subtitle = snapshot?.current?.let { displaySubtitle(it.event) }.orEmpty(),
                         onInput = { updateSnapshot(engine.input(it, System.currentTimeMillis().toULong())) },
+                        event = snapshot?.current?.event,
+                        onMediaAction = { app, action -> IslandNotificationListener.mediaControl(app, action) },
+                        onReply = { id, text -> IslandNotificationListener.replyTo(id, text) },
+                        onFocusable = ::setFocusable,
                     )
                 }
             }
@@ -113,6 +125,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
         ContextCompat.registerReceiver(this, receiver, IntentFilter().apply {
             addAction(ConfigStore.ACTION_CONFIG_CHANGED)
             addAction(ACTION_DEMO)
+            addAction(IslandNotificationListener.ACTION_EVENT)
         }, ContextCompat.RECEIVER_NOT_EXPORTED)
         composeView.setOnApplyWindowInsetsListener { _, insets ->
             val rect = if (android.os.Build.VERSION.SDK_INT >= 28) insets.displayCutout?.boundingRects?.maxByOrNull { it.width() } else null
@@ -161,10 +174,20 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
         if (!::layout.isInitialized || !shown) return
         val p = currentPlacement()
         val density = resources.displayMetrics.density
-        layout.width = (p.widthDp * density).toInt().coerceAtLeast(1)
-        layout.height = (p.heightDp * density).toInt().coerceAtLeast(1)
+        val (w, h) = islandSizeDp(p.widthDp, p.heightDp, snapshot?.mode == IslandMode.EXPANDED)
+        layout.width = (w * density).toInt().coerceAtLeast(1)
+        layout.height = (h * density).toInt().coerceAtLeast(1)
         layout.x = (cutoutCenterX - resources.displayMetrics.widthPixels / 2 + p.offsetXDp * density).toInt()
-        layout.y = (cutoutCenterY - layout.height / 2 + p.offsetYDp * density).toInt()
+        // El borde superior no se mueve al desplegar: la isla crece hacia abajo.
+        layout.y = (cutoutCenterY - p.heightDp * density / 2 + p.offsetYDp * density).toInt()
+        runCatching { windowManager.updateViewLayout(composeView, layout) }
+    }
+
+    /** Quita o devuelve `FLAG_NOT_FOCUSABLE` para que el campo de respuesta pueda usar el teclado. */
+    private fun setFocusable(focusable: Boolean) {
+        if (!::layout.isInitialized || !shown) return
+        layout.flags = if (focusable) layout.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        else layout.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         runCatching { windowManager.updateViewLayout(composeView, layout) }
     }
 
@@ -203,4 +226,16 @@ internal fun displayTitle(event: IslandEvent) = when (event) {
     is IslandEvent.Progress -> event.label
     is IslandEvent.Call -> event.caller
     else -> "Isla Burbuja"
+}
+
+internal fun displaySubtitle(event: IslandEvent) = when (event) {
+    is IslandEvent.Media -> event.artist.orEmpty()
+    is IslandEvent.Notification -> event.body.ifBlank { event.app }
+    is IslandEvent.Progress -> "${(event.fraction * 100).toInt()} %"
+    is IslandEvent.Call -> when (event.state) {
+        uniffi.isla_core.CallState.RINGING -> "Llamada entrante"
+        uniffi.isla_core.CallState.ACTIVE -> "En llamada"
+        else -> "Llamada finalizada"
+    }
+    else -> ""
 }

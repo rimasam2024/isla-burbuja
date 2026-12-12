@@ -1,4 +1,4 @@
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod platform;
 
 use isla_core::{
@@ -125,6 +125,21 @@ fn timer_worker(timer: Arc<TimerControl>, state: Weak<AppState>) {
     }
 }
 
+/// Punto único por el que las fuentes nativas (multimedia, sistema, descargas…)
+/// entregan eventos al motor. Es seguro llamarlo desde cualquier hilo.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub(crate) fn ingest(app: &tauri::AppHandle, event: IslandEvent) {
+    let Some(state) = app.try_state::<Arc<AppState>>() else {
+        return;
+    };
+    let state = Arc::clone(state.inner());
+    let snapshot = match state.engine.lock() {
+        Ok(mut engine) => engine.push_event(event, now_ms()),
+        Err(_) => return,
+    };
+    publish(&state, snapshot);
+}
+
 fn publish(state: &Arc<AppState>, snapshot: IslandSnapshot) -> IslandSnapshot {
     emit_snapshot(&state.app, &snapshot);
     arm_timer(state, &snapshot);
@@ -207,6 +222,45 @@ fn push_demo_event(
         .map_err(|e| e.to_string())?
         .push_event(event, now_ms());
     Ok(publish(state.inner(), snapshot))
+}
+
+/// Elige la tarjeta de una pestaña (Spotify, micrófono, VLC…).
+#[tauri::command]
+fn island_select(
+    id: String,
+    state: tauri::State<'_, Arc<AppState>>,
+) -> Result<IslandSnapshot, String> {
+    let snapshot = state
+        .engine
+        .lock()
+        .map_err(|e| e.to_string())?
+        .select(&id, now_ms());
+    Ok(publish(state.inner(), snapshot))
+}
+
+/// Carátulas ya leídas (la interfaz puede haberse cargado después del evento).
+#[tauri::command]
+fn get_artworks() -> std::collections::HashMap<String, Option<String>> {
+    #[cfg(windows)]
+    return platform::windows::media::artworks();
+    #[cfg(not(windows))]
+    std::collections::HashMap::new()
+}
+
+/// Controles de transporte multimedia (`play_pause`, `next`, `previous`, `seek`).
+#[tauri::command]
+fn media_control(
+    action: String,
+    position_ms: Option<u64>,
+    app: Option<String>,
+) -> Result<(), String> {
+    #[cfg(windows)]
+    return platform::windows::media::control(&action, position_ms, app.as_deref());
+    #[cfg(not(windows))]
+    {
+        let _ = (action, position_ms, app);
+        Err("Multimedia no disponible en esta plataforma todavía".into())
+    }
 }
 
 #[tauri::command]
@@ -426,28 +480,27 @@ pub fn run() {
             place_window(&window, &config)?;
             window.set_ignore_cursor_events(true)?;
             #[cfg(windows)]
-            platform::windows::hover::start(app.handle().clone(), window.clone());
+            {
+                platform::windows::hover::start(app.handle().clone(), window.clone());
+                platform::windows::media::start(app.handle().clone());
+                platform::windows::battery::start(app.handle().clone());
+                platform::windows::privacy::start(app.handle().clone());
+                platform::windows::devices::start(app.handle().clone());
+                platform::windows::downloads::start(app.handle().clone());
+                platform::windows::notifications::start(app.handle().clone());
+            }
+            #[cfg(target_os = "macos")]
+            platform::macos::start(app.handle().clone());
             emit_theme(app.handle(), &config);
-            let event = IslandEvent::Media {
-                app: "Reproductor de música".into(),
-                title: "Midnight City".into(),
-                artist: Some("M83".into()),
-                playing: true,
-                position_ms: 42_000,
-                duration_ms: 244_000,
-            };
-            let snapshot = state
-                .engine
-                .lock()
-                .map_err(|e| std::io::Error::other(e.to_string()))?
-                .push_event(event, now_ms());
-            publish(&state, snapshot);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             island_input,
+            island_select,
             push_demo_event,
             get_snapshot,
+            media_control,
+            get_artworks,
             get_config,
             set_config,
             get_theme,

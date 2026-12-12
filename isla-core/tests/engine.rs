@@ -210,3 +210,112 @@ fn media_en_pausa_cede_ante_progress() {
     assert_eq!(current.slot, Slot::Progress);
     assert_eq!(current.source_id, "p1");
 }
+
+#[test]
+fn aviso_de_sistema_se_ve_sobre_multimedia_y_caduca() {
+    let mut e = engine();
+    e.push_event(media(true), 0);
+    let s = e.push_event(
+        IslandEvent::System {
+            kind: SystemKind::Bluetooth,
+            on: true,
+            value: None,
+            label: Some("Auriculares".into()),
+        },
+        1_000,
+    );
+    assert!(matches!(
+        s.current.as_ref().map(|i| &i.event),
+        Some(IslandEvent::System { .. })
+    ));
+    let s = e.tick(1_000 + BehaviorConfig::default().system_ms);
+    assert!(matches!(
+        s.current.as_ref().map(|i| &i.event),
+        Some(IslandEvent::Media { .. })
+    ));
+}
+
+#[test]
+fn aviso_de_sistema_se_ve_sobre_multimedia_en_pausa() {
+    let mut e = engine();
+    e.push_event(media(false), 0);
+    let s = e.push_event(
+        IslandEvent::System {
+            kind: SystemKind::Usb,
+            on: true,
+            value: None,
+            label: None,
+        },
+        500,
+    );
+    assert!(matches!(
+        s.current.as_ref().map(|i| &i.event),
+        Some(IslandEvent::System { .. })
+    ));
+}
+
+#[test]
+fn flechas_recorren_las_tarjetas_activas() {
+    let mut e = engine();
+    e.push_event(media(true), 0);
+    e.push_event(
+        IslandEvent::Media {
+            app: "Chrome".into(),
+            title: "Vídeo".into(),
+            artist: None,
+            playing: false,
+            position_ms: 0,
+            duration_ms: 0,
+        },
+        10,
+    );
+    let first = e.snapshot(10).current.unwrap().id;
+    let s = e.input(UserInput::Next, 20);
+    let second = s.current.unwrap().id;
+    assert_ne!(first, second);
+    let s = e.input(UserInput::Next, 30);
+    assert_eq!(s.current.unwrap().id, first);
+    let s = e.input(UserInput::Previous, 40);
+    assert_eq!(s.current.unwrap().id, second);
+}
+
+#[test]
+fn cada_fuente_tiene_su_pestana_y_se_puede_elegir() {
+    let mut e = engine();
+    e.push_event(media(true), 0);
+    e.push_event(
+        IslandEvent::System {
+            kind: SystemKind::Microphone,
+            on: true,
+            value: None,
+            label: Some("Discord.exe".into()),
+        },
+        10,
+    );
+    let s = e.snapshot(10);
+    assert_eq!(s.tabs.len(), 2);
+    assert!(s.tabs.iter().any(|t| t.label == "Micro"));
+    let mic = s
+        .tabs
+        .iter()
+        .find(|t| t.label == "Micro")
+        .unwrap()
+        .id
+        .clone();
+    let s = e.select(&mic, 20);
+    assert_eq!(s.current.unwrap().id, mic);
+    // El micrófono no caduca mientras siga en uso.
+    let s = e.tick(60_000);
+    assert!(s.tabs.iter().any(|t| t.label == "Micro"));
+    // Al liberarse, su pestaña desaparece.
+    let s = e.push_event(
+        IslandEvent::System {
+            kind: SystemKind::Microphone,
+            on: false,
+            value: None,
+            label: None,
+        },
+        61_000,
+    );
+    assert!(!s.tabs.iter().any(|t| t.label == "Micro"));
+}

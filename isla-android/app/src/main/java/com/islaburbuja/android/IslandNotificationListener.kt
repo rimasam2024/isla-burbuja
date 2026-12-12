@@ -1,0 +1,160 @@
+package com.islaburbuja.android
+
+import android.app.Notification
+import android.app.Notification.CATEGORY_CALL
+import android.app.RemoteInput
+import android.content.Intent
+import android.app.PendingIntent
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.PlaybackState
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import uniffi.isla_core.CallState
+import uniffi.isla_core.IslandEvent
+import uniffi.isla_core.SystemKind
+
+/** Escucha fuentes del sistema y pasa los eventos al motor del overlay. */
+class IslandNotificationListener : NotificationListenerService() {
+    private val controllers = mutableMapOf<String, MediaController>()
+    private val sessionsListener = android.media.session.MediaSessionManager.OnActiveSessionsChangedListener { list -> trackSessions(list.orEmpty()) }
+    private val callback = object : MediaController.Callback() {
+        override fun onPlaybackStateChanged(state: PlaybackState?) { controllers.values.forEach { if (it.playbackState === state) emitMedia(it) } }
+        override fun onMetadataChanged(metadata: MediaMetadata?) { controllers.values.forEach { if (it.metadata === metadata) emitMedia(it) } }
+    }
+    private val replyActions = mutableMapOf<String, Pair<PendingIntent, RemoteInput>>()
+    companion object {
+        const val ACTION_EVENT = "com.islaburbuja.android.ISLAND_EVENT"
+        private const val EXTRA_TYPE = "event_type"
+
+        @Volatile private var instance: IslandNotificationListener? = null
+
+        /** Controla la sesión multimedia de `app` (`previous`, `play_pause`, `next`). */
+        fun mediaControl(app: String, action: String): Boolean {
+            val listener = instance ?: return false
+            return listener.runControl(app, action)
+        }
+
+        /** Responde a una notificación con `RemoteInput`; `false` si no admite respuesta. */
+        fun replyTo(notificationId: String, text: String): Boolean = instance?.reply(notificationId, text) ?: false
+
+        fun eventFromIntent(intent: Intent): IslandEvent? = when (intent.getStringExtra(EXTRA_TYPE)) {
+            "media" -> IslandEvent.Media(intent.getStringExtra("app").orEmpty(), intent.getStringExtra("title").orEmpty(), intent.getStringExtra("artist"), intent.getBooleanExtra("playing", false), intent.getLongExtra("position", 0).coerceAtLeast(0).toULong(), intent.getLongExtra("duration", 0).coerceAtLeast(0).toULong())
+            "notification" -> IslandEvent.Notification(intent.getStringExtra("id").orEmpty(), intent.getStringExtra("app").orEmpty(), intent.getStringExtra("title").orEmpty(), intent.getStringExtra("body").orEmpty(), intent.getBooleanExtra("reply", false))
+            "progress" -> IslandEvent.Progress(intent.getStringExtra("id").orEmpty(), intent.getStringExtra("title").orEmpty(), intent.getFloatExtra("fraction", 0f).coerceIn(0f, 1f), intent.getBooleanExtra("done", false))
+            "call" -> IslandEvent.Call(intent.getStringExtra("id").orEmpty(), intent.getStringExtra("title").orEmpty(), CallState.valueOf(intent.getStringExtra("state") ?: "RINGING"))
+            "dismiss" -> IslandEvent.Dismiss(intent.getStringExtra("id").orEmpty())
+            "system" -> IslandEvent.System(SystemKind.valueOf(intent.getStringExtra("kind") ?: "BATTERY"), intent.getBooleanExtra("on", false), if (intent.hasExtra("value")) intent.getFloatExtra("value", 0f) else null, intent.getStringExtra("label"))
+            else -> null
+        }
+    }
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        instance = this
+        val component = android.content.ComponentName(this, javaClass)
+        val manager = getSystemService(android.media.session.MediaSessionManager::class.java)
+        runCatching { manager.addOnActiveSessionsChangedListener(sessionsListener, component) }
+        trackSessions(runCatching { manager.getActiveSessions(component) }.getOrDefault(emptyList()))
+    }
+
+    /** Sigue las sesiones activas: se suscribe a las nuevas y suelta las que desaparecen. */
+    private fun trackSessions(list: List<MediaController>) {
+        val active = list.associateBy { it.packageName }
+        controllers.filterKeys { it !in active }.forEach { (pkg, old) ->
+            runCatching { old.unregisterCallback(callback) }
+            controllers.remove(pkg)
+            emit("dismiss", "id" to "media:$pkg")
+        }
+        active.forEach { (pkg, controller) ->
+            if (controllers[pkg]?.sessionToken != controller.sessionToken) {
+                controllers[pkg]?.let { runCatching { it.unregisterCallback(callback) } }
+                controllers[pkg] = controller
+                controller.registerCallback(callback)
+            }
+            emitMedia(controller)
+        }
+    }
+
+    private fun runControl(app: String, action: String): Boolean {
+        val controller = controllers[app] ?: return false
+        when (action) {
+            "previous" -> previous(controller)
+            "play_pause" -> playPause(controller)
+            "next" -> next(controller)
+            else -> return false
+        }
+        return true
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification) {
+        val n = sbn.notification
+        val extras = n.extras
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val body = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        if (n.category == CATEGORY_CALL) {
+            emit("call", "id" to sbn.key, "title" to title, "state" to if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) "ACTIVE" else "RINGING")
+            return
+        }
+        val progress = extras.getInt(Notification.EXTRA_PROGRESS, -1)
+        if (progress >= 0) {
+            val max = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
+            emit("progress", "id" to sbn.key, "title" to title.ifBlank { body }, "fraction" to if (max > 0) progress.toFloat() / max else 0f, "done" to (max > 0 && progress >= max))
+        } else {
+            val reply = n.actions.orEmpty().firstNotNullOfOrNull { action ->
+                val input = action.remoteInputs.orEmpty().firstOrNull { it.allowFreeFormInput }
+                if (input != null && action.actionIntent != null) action.actionIntent to input else null
+            }
+            if (reply != null) replyActions[sbn.key] = reply
+            val canReply = reply != null
+            emit("notification", "id" to sbn.key, "app" to sbn.packageName, "title" to title, "body" to body, "reply" to canReply)
+        }
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        if (sbn.notification.category == CATEGORY_CALL) emit("call", "id" to sbn.key, "title" to sbn.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(), "state" to "ENDED")
+        emit("dismiss", "id" to sbn.key)
+        replyActions.remove(sbn.key)
+    }
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        controllers.values.forEach { runCatching { it.unregisterCallback(callback) } }
+        controllers.clear()
+        runCatching { getSystemService(android.media.session.MediaSessionManager::class.java).removeOnActiveSessionsChangedListener(sessionsListener) }
+        if (instance === this) instance = null
+        requestRebind(android.content.ComponentName(this, javaClass))
+    }
+
+    private fun emitMedia(controller: MediaController) {
+        val metadata = controller.metadata ?: return
+        val state = controller.playbackState
+        emit("media", "app" to controller.packageName, "title" to metadata.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty(), "artist" to metadata.getString(MediaMetadata.METADATA_KEY_ARTIST), "playing" to (state?.state == PlaybackState.STATE_PLAYING), "position" to (state?.position ?: 0L), "duration" to (metadata.getLong(MediaMetadata.METADATA_KEY_DURATION)))
+    }
+
+    /** Controles disponibles para enlazar desde la interfaz multimedia. */
+    fun controls(controller: MediaController) = controller.transportControls
+    fun previous(controller: MediaController) = controller.transportControls.skipToPrevious()
+    fun playPause(controller: MediaController) {
+        if (controller.playbackState?.state == PlaybackState.STATE_PLAYING) controller.transportControls.pause()
+        else controller.transportControls.play()
+    }
+    fun next(controller: MediaController) = controller.transportControls.skipToNext()
+    fun seek(controller: MediaController, positionMs: Long) = controller.transportControls.seekTo(positionMs.coerceAtLeast(0))
+
+    fun reply(notificationId: String, text: String): Boolean {
+        val (pendingIntent, input) = replyActions[notificationId] ?: return false
+        val fillIn = Intent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        RemoteInput.addResultsToIntent(arrayOf(input), fillIn, android.os.Bundle().apply { putCharSequence(input.resultKey, text) })
+        return runCatching { pendingIntent.send(this, 0, fillIn); true }.getOrDefault(false)
+    }
+
+    private fun emit(type: String, vararg fields: Pair<String, Any?>) {
+        val intent = Intent(ACTION_EVENT).setPackage(packageName).putExtra(EXTRA_TYPE, type)
+        fields.forEach { (key, value) -> when (value) {
+            is String -> intent.putExtra(key, value); is Boolean -> intent.putExtra(key, value)
+            is Int -> intent.putExtra(key, value); is Long -> intent.putExtra(key, value)
+            is Float -> intent.putExtra(key, value)
+        } }
+        sendBroadcast(intent)
+    }
+}
