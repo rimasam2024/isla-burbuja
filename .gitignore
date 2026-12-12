@@ -1,0 +1,13 @@
+target/
+node_modules/
+dist/
+.gradle/
+build/
+local.properties
+*.keystore
+*.jks
+.env
+.idea/
+.DS_Store
+# Módulo privado del propietario: nunca en este repositorio
+isla-ailita/

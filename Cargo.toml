@@ -1,0 +1,9 @@
+[workspace]
+resolver = "2"
+members = ["isla-core", "tools/uniffi-bindgen"]
+# isla-desktop/src-tauri se añade al terminar el spike de la Fase 0.
+
+[workspace.package]
+edition = "2021"
+license = "MIT"
+version = "0.0.1"
