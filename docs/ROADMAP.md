@@ -1,12 +1,10 @@
 # Isla Burbuja — Roadmap técnico (Android + Windows + macOS, iOS en Fase 8)
 
 ## Contexto
-Carpeta `G:/Proyectos/Isla Burbuja` vacía. Objetivo: una isla dinámica propia, inspirada en las funciones de Material Capsule pero **sin su nombre, marca ni recursos**, gratuita y sin muros de pago, con integración con `Comidas` (pública) y `AiLita` (solo del propietario).
+Carpeta `G:/Proyectos/Isla Burbuja` vacía. Objetivo: una isla dinámica propia, inspirada en las funciones de Material Capsule pero **sin su nombre, marca ni recursos**, gratuita y sin muros de pago, con integración con `Comidas`.
 Decisiones tomadas con el usuario: **Tauri 2 + Rust** en escritorio, **Windows + macOS + Android**, **iOS como Fase 8** (solo Live Activities y widgets) y distribución por **GitHub Releases**.
 Proyectos existentes que se reutilizan:
 - `G:/Proyectos/Comidas`: PWA con Supabase (auth, Postgres con RLS y Realtime) y la Edge Function `send-reminders`.
-- `G:/Proyectos/AiLita/AiLita`: servidor FastAPI + WebSocket (`ws://host:8765/ws`, Bearer, mensaje `register` con capacidades) y Tailscale.
-- `G:/Proyectos/AiLitaMovil`: Kotlin + Compose, ya conectado a AiLita, con wake word en el móvil.
 
 
 ---
@@ -24,19 +22,18 @@ isla-desktop/     Tauri 2. Backend Rust = isla-core + capa nativa por SO.
                                 (material-color-utilities para color dinámico)
 isla-android/     Kotlin + Jetpack Compose + M3 Expressive; isla-core vía UniFFI (.so con cargo-ndk)
 isla-ios/         (Fase 8) Swift + ActivityKit/WidgetKit; isla-core vía UniFFI
-isla-ailita/      REPOSITORIO PRIVADO aparte (submódulo); solo se compila en builds del propietario
 ```
 
 Principios:
-- **Basado en eventos, sin sondeo continuo.** Cada fuente (multimedia, notificación, hardware) emite `IslandEvent` → un *scheduler* de prioridades en `isla-core` decide qué tarjeta se muestra (llamada > AiLita > multimedia > descarga > sistema). La misma lógica sirve en todas las plataformas.
-- **Proveedores de tarjetas como plugins** (`trait CardProvider`): Comidas es el primero y AiLita el segundo. Añadir una fuente no toca el motor.
+- **Basado en eventos, sin sondeo continuo.** Cada fuente (multimedia, notificación, hardware) emite `IslandEvent` → un *scheduler* de prioridades en `isla-core` decide qué tarjeta se muestra (llamada > multimedia > descarga > sistema). La misma lógica sirve en todas las plataformas.
+- **Proveedores de tarjetas como plugins** (`trait CardProvider`): Comidas es el primero. Añadir una fuente no toca el motor.
 - **Ventana de escritorio:** transparente, sin bordes, `always_on_top`, `skip_taskbar` y `set_ignore_cursor_events(true)` en reposo. En ese modo la ventana no recibe el ratón, así que el *hover* lo detecta Rust con un hook de bajo nivel del ratón (Windows) o un monitor global (macOS), que solo reacciona dentro del rectángulo de la isla y entonces desactiva el click-through. En macOS se usa un `NSPanel` (plugin `tauri-nspanel`) con nivel de barra de estado y `canJoinAllSpaces | fullScreenAuxiliary`, alineado con el notch.
 - **Android:** ventana `TYPE_ACCESSIBILITY_OVERLAY` desde el `AccessibilityService` (se dibuja sobre la barra de estado), con `TYPE_APPLICATION_OVERLAY` como respaldo. Se posiciona con `WindowInsets.displayCutout` y calibración manual.
 - Las versiones de las APIs (Tauri 2, UniFFI, M3 Expressive y las APIs de macOS) **se verifican con Context7 en la Fase 0**: este roadmap no las ha contrastado.
 
 ## 2. Fases
 
-Cada fase indica sus entregables, dependencias y criterios de aceptación (CA). Reparto del equipo de IA: Claude diseña las interfaces y revisa; Codex se encarga de la capa nativa y la seguridad; OpenCode/Kilo de tests y documentación (**nunca código de `isla-ailita`**); Gemini analiza y revisa los cambios grandes.
+Cada fase indica sus entregables, dependencias y criterios de aceptación (CA). Reparto del equipo de IA: Claude diseña las interfaces y revisa; Codex se encarga de la capa nativa y la seguridad; OpenCode/Kilo de tests y documentación; Gemini analiza y revisa los cambios grandes.
 
 ### Fase 0 — Cimientos (1 semana)
 - Monorepo, CI en GitHub Actions (Android, Windows y macOS) y lint (clippy, ktlint).
@@ -70,15 +67,8 @@ Cada fase indica sus entregables, dependencias y criterios de aceptación (CA). 
 - El acceso se basa en la cuenta de Comidas del usuario; los datos de otros los protege la RLS. Documentación para usuarios en `docs/comidas.md`.
 - CA: con una cuenta de prueba, el cambio en la PWA aparece en la isla en menos de 2 s; sin sesión, el módulo se puede ocultar y no hace llamadas.
 
-### Fase 5 — Módulo privado `AiLita` y aislamiento
-**Mecanismo de exclusividad (en capas):**
-1. **Ausencia en el binario público:** el código vive en el repositorio privado `isla-ailita`. Se activa con la *feature* de Cargo `ailita` (desactivada por defecto) y el *flavor* de Gradle `owner`. La CI pública no tiene acceso al submódulo. Las builds públicas no contienen la UI, los ajustes, los endpoints ni las cadenas de AiLita: no hay nada que descubrir ni desbloquear. Un test de CI busca en los binarios públicos cadenas prohibidas (`ailita`, `8765`, hosts de la tailnet).
-2. **Identidad del dispositivo:** clave Ed25519/P-256 no exportable en el almacén por hardware (Android Keystore/StrongBox, TPM con CNG en Windows, Secure Enclave en macOS). Su clave pública se registra en una *allowlist* del servidor AiLita.
-3. **Transporte:** solo por **Tailscale**, con ACL limitada a los dispositivos del propietario. El servidor escucha solo en la interfaz de la tailnet o en localhost y usa mTLS con una CA privada, o un desafío-respuesta firmado sobre el `Bearer` actual, más un nonce y una marca de tiempo contra repeticiones.
-4. **Desbloqueo local:** biometría o PIN del sistema (BiometricPrompt, Windows Hello, Touch ID) para abrir la sesión de AiLita.
-- **Integración:** en Android, la isla no abre otra conexión: habla con **AiLitaMovil** mediante un servicio enlazado protegido por un permiso de nivel `signature` (misma clave de firma), con lo que reutiliza la conexión y el «Hey Aelita». En el PC, conexión al servidor local por localhost, con el token en el Administrador de credenciales o en el Llavero. Protocolo: nueva capacidad `island` en `register` y nuevos mensajes `state` (escuchando, pensando, respondiendo, ejecutando) y `context_push` (notificación, portapapeles o ventana activa, **siempre con confirmación previa**).
-- Activación por gesto, atajo de teclado o voz; animaciones de estado de la isla.
-- CA: un binario público analizado con `strings`/apktool no contiene nada de AiLita; un dispositivo fuera de la allowlist o de la tailnet recibe un rechazo; latencia de "escuchando → pensando" en la isla < 150 ms en LAN.
+### Fase 5 — Descartada
+Decisión del propietario (2026-12-13): no se integra ningún módulo privado en este proyecto. Se mantiene la numeración del resto de fases.
 
 ### Fase 6 — Sincronización Android ↔ PC (opcional)
 - Emparejamiento por QR (intercambio X25519) y canal E2E (Noise XX, crate `snow`).
@@ -95,7 +85,7 @@ Cada fase indica sus entregables, dependencias y criterios de aceptación (CA). 
 
 ### Fase 8 — iOS
 - Swift + ActivityKit (Dynamic Island en iPhone 14 Pro o posterior) + WidgetKit; `isla-core` vía UniFFI.
-- Alcance real: Live Activities de Comidas, del estado de AiLita (flavor `owner`) y de la sincronización con el PC. **No es posible:** controlar la multimedia de otras apps, leer notificaciones ajenas ni ofrecer sliders o superposiciones.
+- Alcance real: Live Activities de Comidas y de la sincronización con el PC. **No es posible:** controlar la multimedia de otras apps, leer notificaciones ajenas ni ofrecer sliders o superposiciones.
 - Las actualizaciones remotas de una Live Activity necesitan APNs, que exige cuenta de desarrollador de pago.
 - CA: la Live Activity de Comidas se actualiza por push.
 
@@ -108,8 +98,6 @@ Cada fase indica sus entregables, dependencias y criterios de aceptación (CA). 
 | macOS: MediaRemote restringido; sin API para notificaciones ajenas | Adaptador alternativo para la multimedia; notificaciones desde Android vía la sincronización |
 | Juegos a pantalla completa exclusiva tapan o pierden la isla | Detectarlo y ocultar la isla; ventana sin activación (`WS_EX_NOACTIVATE`) para no robar el foco |
 | El click-through y el *hover* chocan | Hook de ratón limitado al rectángulo de la isla; sin sondeo |
-| Latencia o caída de AiLita | Estados locales optimistas en la isla; *timeouts* y reintentos con *backoff* |
-| Fuga del módulo AiLita | Repositorio privado, *feature* desactivada por defecto, test de cadenas en CI, prohibido pasar ese código a los júniors |
 | Firma y notarización de Apple de pago | Decidir en la Fase 7; mientras tanto, build sin notarizar solo para uso propio |
 | WebView2 consume más RAM de la estimada | Medir en la Fase 1; si supera el objetivo, renderizar la isla contraída de forma nativa (Direct2D/Core Animation) |
 

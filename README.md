@@ -76,7 +76,7 @@ Comprobaciones que ejecuta la CI: `cargo fmt`, `cargo clippy -- -D warnings`, `c
 | 2 | Multimedia, notificaciones y eventos | Hecha en Windows y Android; macOS sin verificar |
 | 3 | Controles, gestos, atajos y utilidades | Hecha; macOS sin compilar en un Mac |
 | 4 | Módulo Comidas | Hecha en escritorio y Android (compila); sin probar con cuenta real ni en móvil |
-| 5 | Módulo privado | Pendiente (vive en un repositorio aparte) |
+| 5 | — | Descartada |
 | 6 | Sincronización Android ↔ PC | Pendiente |
 | 7 | Optimización y distribución | Pendiente |
 | 8 | iOS | Pendiente |
