@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.size
@@ -48,6 +49,7 @@ fun IslandShape(
     onMediaAction: (String, String) -> Unit = { _, _ -> },
     onReply: (String, String) -> Unit = { _, _ -> },
     onFocusable: (Boolean) -> Unit = {},
+    onGesture: ((String) -> Unit)? = null,
     onInput: (UserInput) -> Unit = {},
 ) {
     val tokens = motionTokens(motion).spatialDefault
@@ -57,7 +59,25 @@ fun IslandShape(
         label = "island-size",
     )
     val gestures = Modifier
-        .pointerInput(onInput) { detectTapGestures(onTap = { onInput(UserInput.TAP) }, onLongPress = { onInput(UserInput.LONG_PRESS) }) }
+        .pointerInput(onInput, onGesture) {
+            detectTapGestures(
+                onTap = { onGesture?.invoke("tap") ?: onInput(UserInput.TAP) },
+                onDoubleTap = onGesture?.let { gesture -> { _: androidx.compose.ui.geometry.Offset -> gesture("double_tap") } },
+                onLongPress = { onGesture?.invoke("long_press") ?: onInput(UserInput.LONG_PRESS) },
+            )
+        }
+        .pointerInput(onGesture) {
+            val gesture = onGesture ?: return@pointerInput
+            var distance = 0f
+            detectHorizontalDragGestures(
+                onHorizontalDrag = { change, drag -> distance += drag; change.consume() },
+                onDragEnd = {
+                    if (distance < -48.dp.toPx()) gesture("swipe_left") else if (distance > 48.dp.toPx()) gesture("swipe_right")
+                    distance = 0f
+                },
+                onDragCancel = { distance = 0f },
+            )
+        }
         .pointerInput(onInput) {
             var distance = 0f
             detectVerticalDragGestures(onVerticalDrag = { change, drag ->
@@ -67,7 +87,10 @@ fun IslandShape(
                     distance = 0f
                     change.consume()
                 }
-            }, onDragEnd = { distance = 0f }, onDragCancel = { distance = 0f })
+            }, onDragEnd = {
+                if (distance > 48.dp.toPx()) onGesture?.invoke("swipe_down")
+                distance = 0f
+            }, onDragCancel = { distance = 0f })
         }
     val shapeModifier = modifier.then(gestures)
     val primary = MaterialTheme.colorScheme.primary

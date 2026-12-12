@@ -141,9 +141,49 @@ impl Default for Placement {
     }
 }
 
+/// Acciones asignables a un gesto de la isla en Android.
+pub const GESTURE_ACTIONS: &[&str] = &[
+    "none",
+    "expand",
+    "dismiss",
+    "open_controls",
+    "open_launcher",
+    "open_qr",
+    "media_play_pause",
+    "media_next",
+    "media_previous",
+    "scroll_to_top",
+];
+
+/// Acción de cada gesto sobre la isla (uno de [`GESTURE_ACTIONS`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
+#[serde(default)]
+pub struct GesturesConfig {
+    pub tap: String,
+    pub double_tap: String,
+    pub long_press: String,
+    pub swipe_left: String,
+    pub swipe_right: String,
+    pub swipe_down: String,
+}
+
+impl Default for GesturesConfig {
+    fn default() -> Self {
+        Self {
+            tap: "expand".into(),
+            double_tap: "open_controls".into(),
+            long_press: "open_launcher".into(),
+            swipe_left: "media_next".into(),
+            swipe_right: "media_previous".into(),
+            swipe_down: "scroll_to_top".into(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, uniffi::Record)]
 #[serde(default)]
 pub struct AndroidConfig {
+    pub gestures: GesturesConfig,
     pub style: AndroidStyle,
     /// Calibración en vertical (se guarda aparte para sobrevivir a la rotación).
     pub portrait: Placement,
@@ -248,6 +288,21 @@ impl IslandConfig {
                 return bad(format!(
                     "android.{name}: desplazamiento {},{}",
                     p.offset_x_dp, p.offset_y_dp
+                ));
+            }
+        }
+        let g = &self.android.gestures;
+        for (name, action) in [
+            ("tap", &g.tap),
+            ("double_tap", &g.double_tap),
+            ("long_press", &g.long_press),
+            ("swipe_left", &g.swipe_left),
+            ("swipe_right", &g.swipe_right),
+            ("swipe_down", &g.swipe_down),
+        ] {
+            if !GESTURE_ACTIONS.contains(&action.as_str()) {
+                return bad(format!(
+                    "android.gestures.{name}: «{action}» no es una acción"
                 ));
             }
         }
@@ -361,6 +416,15 @@ mod portability_tests {
             config_from_json(r#"{"schema":1,"desktop":{"offset_x":3.0}}"#.into()).unwrap();
         assert_eq!(imported.desktop.shortcuts, ShortcutsConfig::default());
         assert_eq!(imported.desktop.offset_x, 3.0);
+    }
+
+    #[test]
+    fn unknown_gesture_action_is_rejected() {
+        let mut c = IslandConfig::default();
+        c.android.gestures.tap = "volar".into();
+        assert!(c.validate().is_err());
+        c.android.gestures.tap = "none".into();
+        assert!(c.validate().is_ok());
     }
 
     #[test]

@@ -113,6 +113,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
                         onMediaAction = { app, action -> IslandNotificationListener.mediaControl(app, action) },
                         onReply = { id, text -> IslandNotificationListener.replyTo(id, text) },
                         onFocusable = ::setFocusable,
+                        onGesture = ::performGesture,
                     )
                 }
             }
@@ -168,6 +169,53 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
             placeWindow()
             render()
         }
+    }
+
+    /** Ejecuta la acción que la configuración asigna al gesto (`tap`, `double_tap`, `swipe_left`…). */
+    private fun performGesture(gesture: String) {
+        val g = config.android.gestures
+        val action = when (gesture) {
+            "tap" -> g.tap
+            "double_tap" -> g.doubleTap
+            "long_press" -> g.longPress
+            "swipe_left" -> g.swipeLeft
+            "swipe_right" -> g.swipeRight
+            "swipe_down" -> g.swipeDown
+            else -> "none"
+        }
+        val now = System.currentTimeMillis().toULong()
+        val media = snapshot?.current?.event as? IslandEvent.Media
+        when (action) {
+            "expand" -> updateSnapshot(engine.input(UserInput.TAP, now))
+            "dismiss" -> updateSnapshot(engine.input(UserInput.DISMISS, now))
+            "media_play_pause" -> media?.let { IslandNotificationListener.mediaControl(it.app, "play_pause") }
+            "media_next" -> media?.let { IslandNotificationListener.mediaControl(it.app, "next") }
+            "media_previous" -> media?.let { IslandNotificationListener.mediaControl(it.app, "previous") }
+            "open_controls" -> UtilitiesActivity.open(this, UtilitiesActivity.TAB_CONTROLS)
+            "open_launcher" -> UtilitiesActivity.open(this, UtilitiesActivity.TAB_LAUNCHER)
+            "open_qr" -> UtilitiesActivity.open(this, UtilitiesActivity.TAB_QR)
+            "scroll_to_top" -> scrollToTop()
+        }
+    }
+
+    /** Sube la primera lista desplazable de la ventana activa hasta el principio. */
+    private fun scrollToTop() {
+        val root = rootInActiveWindow ?: return
+        val queue = ArrayDeque(listOf(root))
+        var target: android.view.accessibility.AccessibilityNodeInfo? = null
+        while (queue.isNotEmpty() && target == null) {
+            val node = queue.removeFirst()
+            if (node.isScrollable) target = node else for (i in 0 until node.childCount) node.getChild(i)?.let(queue::addLast)
+        }
+        val list = target ?: return
+        var steps = 0
+        val step = object : Runnable {
+            override fun run() {
+                val moved = list.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+                if (moved && ++steps < 60) handler.postDelayed(this, 40)
+            }
+        }
+        step.run()
     }
 
     private fun currentPlacement() = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) config.android.landscape else config.android.portrait

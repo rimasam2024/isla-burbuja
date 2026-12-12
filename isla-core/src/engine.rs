@@ -342,7 +342,10 @@ impl Engine {
                 self.items.push(item);
                 // Las utilidades (controles, lanzador, portapapeles) van siempre al final de las pestañas.
                 self.items.sort_by_key(|item| {
-                    matches!(item.id.as_str(), "controls" | "launcher" | "clipboard" | "settings")
+                    matches!(
+                        item.id.as_str(),
+                        "controls" | "launcher" | "clipboard" | "settings"
+                    )
                 });
             }
         }

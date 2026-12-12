@@ -39,6 +39,30 @@ import uniffi.isla_core.ThemeMode
 
 class MainActivity : ComponentActivity() {
     private lateinit var systemEventsReceiver: SystemEventsReceiver
+    private var pendingImport: ((uniffi.isla_core.IslandConfig) -> Unit)? = null
+    private val exportLauncher = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) {
+            val message = runCatching {
+                contentResolver.openOutputStream(uri)?.use { it.write(uniffi.isla_core.configToJson(ConfigStore.load(this)).toByteArray()) }
+                "Configuración exportada"
+            }.getOrElse { "No se pudo exportar: ${it.message}" }
+            android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    private val importLauncher = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                val json = contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } ?: error("archivo vacío")
+                uniffi.isla_core.configFromJson(json)
+            }.onSuccess { imported ->
+                ConfigStore.save(this, imported)
+                pendingImport?.invoke(imported)
+                android.widget.Toast.makeText(this, "Configuración importada", android.widget.Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                android.widget.Toast.makeText(this, "No se pudo importar: ${it.message}", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         systemEventsReceiver = SystemEventsReceiver.register(this)
@@ -46,6 +70,7 @@ class MainActivity : ComponentActivity() {
         val initial = ConfigStore.load(this)
         setContent {
             var config by remember { mutableStateOf(initial) }
+            pendingImport = { config = it }
             IslandTheme(config) {
               // Sin Surface el texto usa el color por defecto y el fondo es el de la ventana: puede quedar ilegible.
               Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
@@ -98,6 +123,21 @@ class MainActivity : ComponentActivity() {
                     CalibrationControl("Desplazamiento Y", landscape.offsetYDp, -50f..120f) { config = config.copy(android = config.android.copy(landscape = landscape.copy(offsetYDp = it))) }
                     CalibrationControl("Ancho", landscape.widthDp, 40f..300f) { config = config.copy(android = config.android.copy(landscape = landscape.copy(widthDp = it))) }
                     CalibrationControl("Alto", landscape.heightDp, 16f..100f) { config = config.copy(android = config.android.copy(landscape = landscape.copy(heightDp = it))) }
+                    Text("Gestos", style = MaterialTheme.typography.titleMedium)
+                    val gestures = config.android.gestures
+                    fun cycle(current: String) = GESTURE_ACTIONS[(GESTURE_ACTIONS.indexOfFirst { it.first == current } + 1).mod(GESTURE_ACTIONS.size)].first
+                    listOf(
+                        Triple("Toque", gestures.tap) { v: String -> gestures.copy(tap = v) },
+                        Triple("Doble toque", gestures.doubleTap) { v: String -> gestures.copy(doubleTap = v) },
+                        Triple("Pulsación larga", gestures.longPress) { v: String -> gestures.copy(longPress = v) },
+                        Triple("Deslizar a la izquierda", gestures.swipeLeft) { v: String -> gestures.copy(swipeLeft = v) },
+                        Triple("Deslizar a la derecha", gestures.swipeRight) { v: String -> gestures.copy(swipeRight = v) },
+                        Triple("Deslizar hacia abajo", gestures.swipeDown) { v: String -> gestures.copy(swipeDown = v) },
+                    ).forEach { (label, action, update) ->
+                        OutlinedButton(onClick = { config = config.copy(android = config.android.copy(gestures = update(cycle(action)))) }, Modifier.fillMaxWidth()) {
+                            Text("$label: ${GESTURE_ACTIONS.first { it.first == action }.second}", maxLines = 1)
+                        }
+                    }
                     Text("Vista previa", style = MaterialTheme.typography.titleMedium)
                     Card(Modifier.fillMaxWidth()) {
                         IslandShape(config.android.style, uniffi.isla_core.IslandMode.EXPANDED, config.theme.motion,
@@ -105,6 +145,13 @@ class MainActivity : ComponentActivity() {
                     }
                     Button(onClick = { ConfigStore.save(this@MainActivity, config) }, Modifier.fillMaxWidth()) { Text("Guardar configuración") }
 
+                    Text("Copia de la configuración", style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { ConfigStore.save(this@MainActivity, config); exportLauncher.launch("isla-burbuja-config.json") }) { Text("Exportar") }
+                        OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Text("Importar") }
+                    }
+                    Text("Utilidades", style = MaterialTheme.typography.titleMedium)
+                    Button(onClick = { UtilitiesActivity.open(this@MainActivity, UtilitiesActivity.TAB_CONTROLS) }, Modifier.fillMaxWidth()) { Text("Controles, lanzador y códigos QR") }
                     Text("Permisos", style = MaterialTheme.typography.titleLarge)
                     Button(onClick = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }, Modifier.fillMaxWidth()) { Text("Activar servicio de accesibilidad") }
                     Button(onClick = { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }, Modifier.fillMaxWidth()) { Text("Permitir acceso a notificaciones") }
@@ -166,3 +213,17 @@ private fun ThemeMode.label() = when (this) {
     ThemeMode.LIGHT -> "Claro"
     ThemeMode.DARK -> "Oscuro"
 }
+
+/** Acciones asignables a un gesto: identificador del núcleo y su nombre en la interfaz. */
+val GESTURE_ACTIONS = listOf(
+    "none" to "Nada",
+    "expand" to "Desplegar",
+    "dismiss" to "Descartar",
+    "open_controls" to "Abrir controles",
+    "open_launcher" to "Abrir lanzador",
+    "open_qr" to "Abrir códigos QR",
+    "media_play_pause" to "Reproducir/pausar",
+    "media_next" to "Siguiente pista",
+    "media_previous" to "Pista anterior",
+    "scroll_to_top" to "Subir al inicio",
+)
