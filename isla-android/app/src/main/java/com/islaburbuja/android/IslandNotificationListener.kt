@@ -134,17 +134,13 @@ class IslandNotificationListener : NotificationListenerService() {
 
     private fun emitMedia(controller: MediaController) {
         val state = controller.playbackState
-        // Una sesión parada o sin estado no debe competir con la que suena.
-        if (state == null || state.state == PlaybackState.STATE_NONE || state.state == PlaybackState.STATE_STOPPED) {
-            emit("dismiss", "id" to "media:${controller.packageName}")
-            return
-        }
+        // Entre un vídeo y otro la sesión pasa por NONE/STOPPED: no se descarta, se mantiene la tarjeta y se actualiza.
         val metadata = controller.metadata ?: return
         fun text(vararg keys: String) = keys.firstNotNullOfOrNull { key -> metadata.getString(key)?.takeIf { it.isNotBlank() } }
         val title = text(MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_DISPLAY_TITLE, MediaMetadata.METADATA_KEY_ALBUM).orEmpty()
         val artist = text(MediaMetadata.METADATA_KEY_ARTIST, MediaMetadata.METADATA_KEY_ALBUM_ARTIST, MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, MediaMetadata.METADATA_KEY_AUTHOR)
         if (title.isEmpty()) return
-        emit("media", "app" to controller.packageName, "title" to title, "artist" to artist, "playing" to (state?.state == PlaybackState.STATE_PLAYING), "position" to (state?.position ?: 0L), "duration" to (metadata.getLong(MediaMetadata.METADATA_KEY_DURATION)))
+        emit("media", "app" to controller.packageName, "title" to title, "artist" to artist, "playing" to (state?.state in listOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING, PlaybackState.STATE_CONNECTING)), "position" to (state?.position ?: 0L), "duration" to (metadata.getLong(MediaMetadata.METADATA_KEY_DURATION)))
     }
 
     /** Controles disponibles para enlazar desde la interfaz multimedia. */
