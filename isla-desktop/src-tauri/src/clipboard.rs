@@ -30,6 +30,7 @@ impl ClipboardHistory {
         }
     }
 
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn push(&mut self, text: String, ts_ms: u64) -> bool {
         if text.trim().is_empty() {
             return false;
