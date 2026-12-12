@@ -135,6 +135,7 @@
     let disposed = false;
     const keep = (stop: () => void) => (disposed ? stop() : stops.push(stop));
     listen<Snapshot>("island://snapshot", (event) => snapshot = event.payload).then(keep);
+    listen("island://clipboard", () => { if (clipboard) void refreshTools(); }).then(keep);
     listen<{ app: string; art: string | null }>("island://artwork", (event) => artworks[event.payload.app] = event.payload.art).then(keep);
     listen<string>("island://theme", (event) => themeStyle.textContent = event.payload).then(keep);
     invoke<string>("get_theme").then((value) => themeStyle.textContent = value);

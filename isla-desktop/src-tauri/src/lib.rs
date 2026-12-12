@@ -759,6 +759,7 @@ pub fn run() {
                 platform::windows::downloads::start(app.handle().clone());
                 platform::windows::notifications::start(app.handle().clone());
                 let watched = Arc::clone(&tools);
+                let notifier = app.handle().clone();
                 if let Some(text) = clipboard::read_text()
                     && let Ok(mut history) = tools.clip.lock()
                     && history.push(text, now_ms())
@@ -770,6 +771,7 @@ pub fn run() {
                         && history.push(text, now_ms())
                     {
                         let _ = clipboard::save(&history, &watched.clip_path);
+                        let _ = notifier.emit("island://clipboard", ());
                     }
                 });
             }
