@@ -116,12 +116,14 @@
     if (name === "batería" || name === "carga") return "🔋";
     return "•";
   }
+  // Desplegada, la isla solo se cierra al sacar el ratón: un clic suelto no debe contraerla.
+  function tapIsland() { if (snapshot.mode !== "expanded") send("tap"); }
   function send(input: string) { void invoke("island_input", { input }).then((value) => snapshot = value as Snapshot); }
 </script>
 
 <svelte:head><title>Isla Burbuja</title></svelte:head>
 
-<div class="island" class:expanded={snapshot.mode === "expanded"} class:compact={snapshot.mode === "compact"} class:mini={snapshot.mode === "mini"} onmouseenter={() => send("hover_enter")} onmouseleave={() => send("hover_leave")} onclick={() => send("tap")} onkeydown={(event) => event.key === "Enter" && send("tap")} tabindex="0" role="button" aria-label="Isla Burbuja" aria-live="polite">
+<div class="island" class:expanded={snapshot.mode === "expanded"} class:compact={snapshot.mode === "compact"} class:mini={snapshot.mode === "mini"} onmouseenter={() => send("hover_enter")} onmouseleave={() => send("hover_leave")} onclick={tapIsland} onkeydown={(event) => event.key === "Enter" && tapIsland()} tabindex="0" role="button" aria-label="Isla Burbuja" aria-live="polite">
   <div class="capsule" aria-hidden="true"><span></span></div>
   {#if snapshot.mode === "mini"}<div class="indicator" aria-label="Hay contenido activo"></div>{/if}
   {#if snapshot.current && snapshot.mode === "compact"}
