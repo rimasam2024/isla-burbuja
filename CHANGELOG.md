@@ -6,7 +6,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ### Fase 3 — Controles, lanzador, portapapeles y atajos
 - Escritorio (Windows): sliders de volumen general, brillo (DDC) y volumen por aplicación (`IAudioSessionManager2`); tarjeta de controles con `Ctrl+Alt+I`.
-- Escritorio: lanzador de programas y scripts con buscador y selector de archivos del sistema (los no ejecutables se abren con `cmd /C start`, arregla el error 193) y portapapeles con historial, fijados y escucha por `AddClipboardFormatListener`, sin sondeo. Las utilidades van siempre al final de las pestañas.
+- Escritorio: lanzador de programas y scripts con buscador y selector de archivos del sistema (los no ejecutables se abren con `cmd /C start`, arregla el error 193) y portapapeles con historial, fijados y escucha por `AddClipboardFormatListener`, sin sondeo. Las utilidades van siempre al final de las pestañas, con Ajustes la primera de ellas; todas las tarjetas miden lo mismo y las listas largas se desplazan con la rueda o una barra.
 - Atajos globales configurables (`ShortcutsConfig`, con validación de formato y duplicados) y tarjeta de Ajustes con captura de atajo y exportar/importar la configuración (`export_config`, `import_config`). Una configuración exportada desde Android se importa en PC (comprobado con tests del core, no en ejecución).
 - Escritorio (macOS): volumen con CoreAudio y brillo de la pantalla integrada con `DisplayServices` (framework privado cargado con `dlopen`). Escrito sin Mac: sin compilar ni probar; los monitores externos (DDC por IOAVService) y el volumen por aplicación no están.
 - Escritorio: el reloj de la tarjeta multimedia muestra `h:mm:ss` pasada la hora, en lugar de minutos acumulados.

@@ -104,8 +104,6 @@
       if (value) { cfg = value; toolMessage = "Configuración importada"; }
     } catch (error) { toolMessage = String(error); }
   }
-  let tall = $derived((controls || launcher || clipboard) && snapshot.mode === "expanded");
-  $effect(() => { void invoke("set_panel_tall", { height: tall ? 380 : 200 }).catch(() => {}); });
   async function browseTarget() {
     const path = await invoke<string | null>("pick_launch_file").catch(() => null);
     if (path) {
@@ -114,8 +112,8 @@
     }
   }
   async function refreshTools() {
-    if (launcher) launchItems = (await invoke<LaunchEntry[]>("launcher_list", { query }).catch(() => [])).slice(0, 5);
-    if (clipboard) clipItems = (await invoke<ClipEntry[]>("clipboard_list", { query }).catch(() => [])).slice(0, 5);
+    if (launcher) launchItems = (await invoke<LaunchEntry[]>("launcher_list", { query }).catch(() => []));
+    if (clipboard) clipItems = (await invoke<ClipEntry[]>("clipboard_list", { query }).catch(() => []));
   }
   $effect(() => { if (launcher || clipboard) { query = ""; toolMessage = ""; adding = false; } });
   $effect(() => { query; if (launcher || clipboard) void refreshTools(); });
@@ -129,7 +127,7 @@
     if (!toolMessage) { adding = false; newName = ""; newTarget = ""; }
   }
   let appVolumes = $state<{ name: string; volume: number }[]>([]);
-  $effect(() => { if (controls) void invoke<typeof appVolumes>("get_app_volumes").then((apps) => appVolumes = apps.slice(0, 3)).catch(() => {}); });
+  $effect(() => { if (controls) void invoke<typeof appVolumes>("get_app_volumes").then((apps) => appVolumes = apps).catch(() => {}); });
   function setAppVolume(name: string, value: number) {
     const app = appVolumes.find((a) => a.name === name);
     if (app) app.volume = value;
@@ -209,7 +207,7 @@
 
 <svelte:head><title>Isla Burbuja</title></svelte:head>
 
-<div class="island" class:tall class:expanded={snapshot.mode === "expanded"} class:compact={snapshot.mode === "compact"} class:mini={snapshot.mode === "mini"} onmouseenter={() => send("hover_enter")} onmouseleave={() => send("hover_leave")} onclick={tapIsland} onkeydown={(event) => event.key === "Enter" && tapIsland()} tabindex="0" role="button" aria-label="Isla Burbuja" aria-live="polite">
+<div class="island" class:expanded={snapshot.mode === "expanded"} class:compact={snapshot.mode === "compact"} class:mini={snapshot.mode === "mini"} onmouseenter={() => send("hover_enter")} onmouseleave={() => send("hover_leave")} onclick={tapIsland} onkeydown={(event) => event.key === "Enter" && tapIsland()} tabindex="0" role="button" aria-label="Isla Burbuja" aria-live="polite">
   <div class="capsule" aria-hidden="true"><span></span></div>
   {#if snapshot.mode === "mini"}<div class="indicator" aria-label="Hay contenido activo"></div>{/if}
   {#if snapshot.current && snapshot.mode === "compact"}
@@ -305,14 +303,12 @@
 
 <style>
   :global(*) { box-sizing: border-box; }
-  :global(html, body) { width: 420px; height: 380px; margin: 0; overflow: hidden; background: transparent !important; color: var(--ib-color-on-surface); font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
+  :global(html, body) { width: 420px; height: 200px; margin: 0; overflow: hidden; background: transparent !important; color: var(--ib-color-on-surface); font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
   :global(body) { user-select: none; }
   .island { position: relative; width: 420px; height: 200px; margin: 0 auto; display: flex; justify-content: center; align-items: flex-start; contain: layout paint; }
   .capsule { pointer-events: none; position: absolute; z-index: 2; top: 0; width: 180px; height: 36px; border-radius: 0 0 20px 20px; background: var(--ib-color-surface-container-highest); transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
   .capsule span { display: block; width: 32px; height: 4px; margin: 8px auto; border-radius: 10px; background: var(--ib-color-primary); }
   .card { position: absolute; top: 0; left: 10px; width: 400px; height: 180px; display: flex; align-items: center; gap: 18px; padding: 52px 44px 16px; background: var(--ib-color-surface-container); border: 1px solid var(--ib-color-outline-variant); border-radius: 0 0 28px 28px; box-shadow: 0 16px 38px color-mix(in srgb, var(--ib-color-shadow) 30%, transparent); opacity: 0; transform: translateY(-12px) scale(.96); transform-origin: top center; transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
-  .island.tall { height: 380px; }
-  .island.tall .card { height: 360px; align-items: flex-start; }
   .expanded .card { opacity: 1; transform: translateY(0) scale(1); }
   .expanded .capsule { opacity: 0; transform: translateY(-8px); }
   .compact .capsule, .mini .capsule { opacity: 0; transform: translateY(-8px); }
@@ -337,11 +333,13 @@
   .transport button:hover { background: var(--ib-color-surface-container-highest); }
   .transport .main { background: var(--ib-color-primary); color: var(--ib-color-on-primary); }
   .time { min-width: 40px; text-align: center; color: var(--ib-color-on-surface-variant); font-size: 11px; font-variant-numeric: tabular-nums; }
-  .sliders { gap: 14px; }
+  .sliders { gap: 10px; }
   .slider-row { display: flex; align-items: center; gap: 12px; font-size: 16px; }
   .slider-row input { flex: 1; min-width: 0; accent-color: var(--ib-color-primary); cursor: pointer; }
   .pct { min-width: 30px; text-align: right; color: var(--ib-color-on-surface-variant); font-size: 12px; font-variant-numeric: tabular-nums; }
   .app-name { width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--ib-color-on-surface-variant); }
+  /* Todas las tarjetas miden lo mismo: lo que no cabe se desplaza con la rueda o la barra. */
+  .tool, .sliders { justify-content: flex-start; max-height: 112px; overflow-y: auto; padding-right: 6px; scrollbar-width: thin; scrollbar-color: var(--ib-color-primary) transparent; }
   .tool { gap: 6px; }
   .search { width: 100%; box-sizing: border-box; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--ib-color-outline, #888); background: transparent; color: inherit; font-size: 13px; }
   .tool-row { display: flex; gap: 4px; align-items: center; }

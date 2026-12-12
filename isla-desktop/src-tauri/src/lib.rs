@@ -388,18 +388,6 @@ async fn pick_launch_file(app: tauri::AppHandle) -> Option<String> {
         .map(|path| path.to_string_lossy().into_owned())
 }
 
-/// Alarga la ventana para las tarjetas con listas (lanzador y portapapeles).
-#[tauri::command]
-fn set_panel_tall(height: f64, window: tauri::WebviewWindow) -> Result<(), String> {
-    let height = height.clamp(200.0, 380.0);
-    window
-        .set_size(tauri::LogicalSize::new(420.0, height))
-        .map_err(|e| e.to_string())?;
-    #[cfg(windows)]
-    platform::windows::hover::update_rect(&window);
-    Ok(())
-}
-
 fn tools(state: &tauri::State<'_, Arc<Tools>>) -> Arc<Tools> {
     Arc::clone(state)
 }
@@ -901,7 +889,6 @@ pub fn run() {
             export_config,
             import_config,
             pick_launch_file,
-            set_panel_tall,
             launcher_list,
             launcher_add,
             launcher_remove,
