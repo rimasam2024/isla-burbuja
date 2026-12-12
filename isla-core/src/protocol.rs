@@ -71,6 +71,16 @@ pub enum SystemKind {
     Unlock,
     Microphone,
     Camera,
+    Hotspot,
+    Vpn,
+    Headphones,
+    /// Cambio del modo de timbre; `label` lleva el modo.
+    SoundMode,
+    Dnd,
+    AdaptiveBrightness,
+    /// Cambio de tema claro/oscuro; `on` = oscuro.
+    DarkTheme,
+    AutoRotate,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Enum)]

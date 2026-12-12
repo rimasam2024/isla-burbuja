@@ -500,6 +500,14 @@ fn system_name(kind: SystemKind) -> &'static str {
         SystemKind::Unlock => "Desbloqueo",
         SystemKind::Microphone => "Micro",
         SystemKind::Camera => "Cámara",
+        SystemKind::Hotspot => "Punto de acceso",
+        SystemKind::Vpn => "VPN",
+        SystemKind::Headphones => "Auriculares",
+        SystemKind::SoundMode => "Sonido",
+        SystemKind::Dnd => "No molestar",
+        SystemKind::AdaptiveBrightness => "Brillo",
+        SystemKind::DarkTheme => "Tema",
+        SystemKind::AutoRotate => "Giro",
     }
 }
 

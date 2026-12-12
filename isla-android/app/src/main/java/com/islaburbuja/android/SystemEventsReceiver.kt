@@ -48,7 +48,7 @@ class SystemEventsReceiver : BroadcastReceiver() {
             return receiver
         }
 
-        private fun send(context: Context, event: IslandEvent) {
+        internal fun send(context: Context, event: IslandEvent) {
             val intent = Intent(IslandNotificationListener.ACTION_EVENT).setPackage(context.packageName)
             when (event) {
                 is IslandEvent.System -> intent.putExtra("event_type", "system").putExtra("kind", event.kind.name).putExtra("on", event.on).also { event.value?.let { value -> it.putExtra("value", value) } }.also { event.label?.let { label -> it.putExtra("label", label) } }

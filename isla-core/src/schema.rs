@@ -574,6 +574,20 @@ pub fn event_kind_for(kind: SystemKind, on: bool) -> Option<EventKind> {
         SystemKind::Unlock => on.then_some(EventKind::DeviceUnlocked),
         SystemKind::Microphone => on.then_some(EventKind::MicrophoneInUse),
         SystemKind::Camera => on.then_some(EventKind::CameraInUse),
+        SystemKind::Hotspot => pick(EventKind::HotspotOn, EventKind::HotspotOff),
+        SystemKind::Vpn => pick(EventKind::VpnOn, EventKind::VpnOff),
+        SystemKind::Headphones => pick(
+            EventKind::HeadphonesConnected,
+            EventKind::HeadphonesDisconnected,
+        ),
+        SystemKind::SoundMode => Some(EventKind::SoundModeChanged),
+        SystemKind::Dnd => pick(EventKind::DndOn, EventKind::DndOff),
+        SystemKind::AdaptiveBrightness => pick(
+            EventKind::AdaptiveBrightnessOn,
+            EventKind::AdaptiveBrightnessOff,
+        ),
+        SystemKind::DarkTheme => Some(EventKind::DarkThemeChanged),
+        SystemKind::AutoRotate => pick(EventKind::AutoRotateOn, EventKind::AutoRotateOff),
     }
 }
 

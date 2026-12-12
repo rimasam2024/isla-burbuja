@@ -348,6 +348,7 @@ internal fun displayTitle(event: IslandEvent) = when (event) {
     is IslandEvent.Progress -> event.label
     is IslandEvent.Call -> event.caller
     is IslandEvent.Provider -> event.card.title
+    is IslandEvent.System -> systemTitle(event)
     else -> "Isla Burbuja"
 }
 

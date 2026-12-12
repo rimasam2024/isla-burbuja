@@ -334,3 +334,24 @@ fn system_item_carries_event_look() {
     assert_eq!(look.kind, EventKind::WifiConnected);
     assert_eq!(look.icon.shape, IconShape::Circle);
 }
+
+#[test]
+fn every_event_kind_but_peripheral_battery_has_a_source() {
+    use isla_core::*;
+    let kinds = [
+        SystemKind::Battery, SystemKind::Charging, SystemKind::Bluetooth, SystemKind::Usb, SystemKind::Wifi,
+        SystemKind::Location, SystemKind::PowerSaver, SystemKind::Unlock, SystemKind::Microphone, SystemKind::Camera,
+        SystemKind::Hotspot, SystemKind::Vpn, SystemKind::Headphones, SystemKind::SoundMode, SystemKind::Dnd,
+        SystemKind::AdaptiveBrightness, SystemKind::DarkTheme, SystemKind::AutoRotate,
+    ];
+    let mapped: Vec<EventKind> = kinds
+        .iter()
+        .flat_map(|k| [event_kind_for(*k, true), event_kind_for(*k, false)])
+        .flatten()
+        .collect();
+    for kind in EventKind::ALL {
+        if kind != EventKind::PeripheralBattery {
+            assert!(mapped.contains(&kind), "sin origen: {kind:?}");
+        }
+    }
+}

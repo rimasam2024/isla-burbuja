@@ -17,12 +17,15 @@
     usb: ["USB conectado", "USB desconectado"], wifi: ["Wi-Fi conectado", "Wi-Fi desconectado"], location: ["Ubicación en uso", "Ubicación libre"],
     power_saver: ["Ahorro de batería activado", "Ahorro de batería desactivado"], unlock: ["Desbloqueado", "Bloqueado"],
     microphone: ["Micrófono en uso", "Micrófono libre"], camera: ["Cámara en uso", "Cámara libre"],
+    hotspot: ["Punto de acceso activado", "Punto de acceso desactivado"], vpn: ["VPN activada", "VPN desactivada"], headphones: ["Auriculares conectados", "Auriculares desconectados"],
+    sound_mode: ["Modo de sonido", "Modo de sonido"], dnd: ["No molestar activado", "No molestar desactivado"], adaptive_brightness: ["Brillo adaptativo activado", "Brillo adaptativo desactivado"],
+    dark_theme: ["Tema oscuro", "Tema claro"], auto_rotate: ["Giro automático activado", "Giro automático desactivado"],
   };
   let systemTitle = $derived.by(() => {
     const e = snapshot.current?.event;
     if (!e || e.type !== "system") return null;
     const names = systemNames[String(e.kind)] ?? ["Aviso del sistema", "Aviso del sistema"];
-    const text = e.kind === "battery" && typeof e.value === "number" ? `Batería ${Math.round(e.value)} %` : names[e.on ? 0 : 1];
+    const text = e.kind === "battery" && typeof e.value === "number" ? `Batería ${Math.round(e.value)} %` : e.kind === "sound_mode" && e.label ? `Sonido: ${e.label}` : names[e.on ? 0 : 1];
     return text;
   });
   let title = $derived(systemTitle ?? String(snapshot.current?.event.title ?? snapshot.current?.event.label ?? snapshot.current?.event.caller ?? card.title ?? "Isla Burbuja"));

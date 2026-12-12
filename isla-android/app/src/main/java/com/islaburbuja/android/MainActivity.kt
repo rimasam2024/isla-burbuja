@@ -41,6 +41,7 @@ import uniffi.isla_core.ThemeMode
 
 class MainActivity : ComponentActivity() {
     private lateinit var systemEventsReceiver: SystemEventsReceiver
+    private lateinit var systemWatchers: SystemWatchers
     private var pendingImport: ((uniffi.isla_core.IslandConfig) -> Unit)? = null
     private val exportLauncher = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) {
@@ -68,6 +69,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         systemEventsReceiver = SystemEventsReceiver.register(this)
+        systemWatchers = SystemWatchers(this).also { it.start() }
         window.statusBarColor = android.graphics.Color.TRANSPARENT
         val initial = ConfigStore.load(this)
         setContent {
@@ -192,6 +194,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         unregisterReceiver(systemEventsReceiver)
+        systemWatchers.stop()
         super.onDestroy()
     }
 
