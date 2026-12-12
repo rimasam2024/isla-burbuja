@@ -2,6 +2,9 @@
 
 uniffi::setup_scaffolding!();
 
+pub mod comidas;
+pub mod comidas_ffi;
+pub mod comidas_net;
 pub mod config;
 pub mod engine;
 pub mod protocol;

@@ -57,6 +57,7 @@ fun IslandShape(
     tabs: List<TabItem> = emptyList(),
     onSelectTab: (String) -> Unit = {},
     onStepTab: (Boolean) -> Unit = {},
+    onCardAction: (String) -> Unit = {},
     onUtility: (String) -> Unit = {},
     onInput: (UserInput) -> Unit = {},
 ) {
@@ -138,6 +139,15 @@ fun IslandShape(
                         ) {
                             Text(page.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                             if (page.subtitle.isNotBlank()) Text(page.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (page.event is IslandEvent.Provider && page.event.card.actions.isNotEmpty()) {
+                                Row(Modifier.padding(top = 6.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                                    page.event.card.actions.forEach { a ->
+                                        androidx.compose.material3.FilledTonalButton(onClick = { onCardAction(a.id) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp)) {
+                                            Text(a.label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

@@ -1,5 +1,6 @@
 #[cfg(any(windows, target_os = "macos"))]
 mod clipboard;
+mod comidas;
 mod launcher;
 mod platform;
 
@@ -370,6 +371,12 @@ pub(crate) fn show_panel(app: &tauri::AppHandle, id: &str, title: &str) {
         let _ = window.set_ignore_cursor_events(false);
         let _ = window.set_focus();
     }
+}
+
+/// Abre un panel de la isla (p. ej. `comidas_setup`) desde la interfaz.
+#[tauri::command]
+fn open_panel(app: tauri::AppHandle, id: String, title: String) {
+    show_panel(&app, &id, &title);
 }
 
 /// Abre el selector de archivos del sistema para elegir un programa o script.
@@ -835,6 +842,9 @@ pub fn run() {
                 launcher_path: config_dir.join("launcher.json"),
             });
             app.manage(Arc::clone(&tools));
+            app.manage(Arc::new(comidas::ComidasState::load(
+                config_dir.join("comidas.json"),
+            )));
             start_timer(&state);
             start_theme_listener(app.handle().clone());
             let window = app.get_webview_window("island").expect("island window");
@@ -869,6 +879,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             platform::macos::start(app.handle().clone());
             emit_theme(app.handle(), &config);
+            comidas::start(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -897,7 +908,15 @@ pub fn run() {
             clipboard_pin,
             clipboard_remove,
             clipboard_clear,
-            clipboard_copy
+            clipboard_copy,
+            open_panel,
+            comidas::comidas_status,
+            comidas::comidas_save_settings,
+            comidas::comidas_connect,
+            comidas::comidas_send_code,
+            comidas::comidas_sign_in,
+            comidas::comidas_sign_out,
+            comidas::comidas_action
         ])
         .build(tauri::generate_context!())
         .expect("error al iniciar la aplicación")
