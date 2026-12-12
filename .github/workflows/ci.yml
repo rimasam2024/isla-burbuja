@@ -85,11 +85,9 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Configurar el SDK de Android
-        uses: android-actions/setup-android@v3
-
+      # El runner de Ubuntu ya trae el SDK de Android en $ANDROID_HOME.
       - name: Instalar NDK 30.0.16248370
-        run: sdkmanager "ndk;30.0.16248370"
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370" > /dev/null
 
       - name: Exportar ANDROID_NDK_HOME
         run: echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
