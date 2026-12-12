@@ -177,7 +177,7 @@
   :global(html, body) { width: 420px; height: 200px; margin: 0; overflow: hidden; background: transparent !important; color: var(--ib-color-on-surface); font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
   :global(body) { user-select: none; }
   .island { position: relative; width: 420px; height: 200px; margin: 0 auto; display: flex; justify-content: center; align-items: flex-start; contain: layout paint; }
-  .capsule { position: absolute; z-index: 2; top: 0; width: 180px; height: 36px; border-radius: 0 0 20px 20px; background: var(--ib-color-surface-container-highest); transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
+  .capsule { pointer-events: none; position: absolute; z-index: 2; top: 0; width: 180px; height: 36px; border-radius: 0 0 20px 20px; background: var(--ib-color-surface-container-highest); transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
   .capsule span { display: block; width: 32px; height: 4px; margin: 8px auto; border-radius: 10px; background: var(--ib-color-primary); }
   .card { position: absolute; top: 0; left: 10px; width: 400px; height: 180px; display: flex; align-items: center; gap: 18px; padding: 52px 44px 16px; background: var(--ib-color-surface-container); border: 1px solid var(--ib-color-outline-variant); border-radius: 0 0 28px 28px; box-shadow: 0 16px 38px color-mix(in srgb, var(--ib-color-shadow) 30%, transparent); opacity: 0; transform: translateY(-12px) scale(.96); transform-origin: top center; transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
   .expanded .card { opacity: 1; transform: translateY(0) scale(1); }
@@ -185,7 +185,7 @@
   .compact .capsule, .mini .capsule { opacity: 0; transform: translateY(-8px); }
   .compact-content { display: flex; align-items: center; gap: 10px; max-width: 290px; margin-top: 6px; padding: 9px 18px; border-radius: 0 0 18px 18px; background: var(--ib-color-surface-container); color: var(--ib-color-on-surface); }
   .compact-content > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .indicator { position: absolute; top: 8px; width: 36px; height: 8px; border-radius: 9px; background: var(--ib-color-primary); }
+  .indicator { pointer-events: none; position: absolute; top: 8px; width: 36px; height: 8px; border-radius: 9px; background: var(--ib-color-primary); }
   .icon { width: 28px; height: 28px; flex: 0 0 auto; display: grid; place-items: center; color: var(--ib-color-on-primary-container); background: var(--ib-color-primary-container); border-radius: 50%; }
   .large { width: 64px; height: 64px; font-size: 30px; border-radius: 18px; }
   .content { min-width: 0; flex: 1; display: flex; flex-direction: column; justify-content: center; }
