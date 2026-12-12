@@ -63,6 +63,13 @@
   let levels = $state<{ volume: number | null; brightness: number | null }>({ volume: null, brightness: null });
   $effect(() => { if (controls) void invoke<typeof levels>("get_levels").then((value) => levels = value); });
   const controlRows = [["volume", "🔊", "Volumen"], ["brightness", "☀", "Brillo"]] as const;
+  let appVolumes = $state<{ name: string; volume: number }[]>([]);
+  $effect(() => { if (controls) void invoke<typeof appVolumes>("get_app_volumes").then((apps) => appVolumes = apps.slice(0, 3)).catch(() => {}); });
+  function setAppVolume(name: string, value: number) {
+    const app = appVolumes.find((a) => a.name === name);
+    if (app) app.volume = value;
+    void invoke("set_app_volume", { name, value }).catch(() => {});
+  }
   function setLevel(kind: "volume" | "brightness", value: number) {
     levels[kind] = value;
     void invoke("set_level", { kind, value }).catch(() => {});
@@ -167,6 +174,11 @@
               {:else}<input type="range" min="0" max="1" step="0.01" aria-label={label} value={levels[kind]} oninput={(e) => setLevel(kind, e.currentTarget.valueAsNumber)} /><span class="pct">{Math.round((levels[kind] ?? 0) * 100)}</span>{/if}
             </label>
           {/each}
+          {#each appVolumes as app (app.name)}
+            <label class="slider-row app-row"><span class="app-name" title={app.name}>{app.name}</span>
+              <input type="range" min="0" max="1" step="0.01" aria-label={`Volumen de ${app.name}`} value={app.volume} oninput={(e) => setAppVolume(app.name, e.currentTarget.valueAsNumber)} /><span class="pct">{Math.round(app.volume * 100)}</span>
+            </label>
+          {/each}
         </div>
       {:else}
       <div class="icon large">{icon === "call" ? "☎" : icon === "notification" ? "●" : "↗"}</div>
@@ -227,6 +239,7 @@
   .slider-row { display: flex; align-items: center; gap: 12px; font-size: 16px; }
   .slider-row input { flex: 1; min-width: 0; accent-color: var(--ib-color-primary); cursor: pointer; }
   .pct { min-width: 30px; text-align: right; color: var(--ib-color-on-surface-variant); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .app-name { width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--ib-color-on-surface-variant); }
   .na { color: var(--ib-color-on-surface-variant); font-size: 13px; }
   .tabs { position: absolute; top: 6px; left: 50%; max-width: 392px; transform: translateX(-50%); display: flex; align-items: stretch; gap: 3px; padding: 3px; border-radius: 20px; background: var(--ib-color-surface-container-highest); }
   .tab { flex: 1 1 auto; min-width: 44px; max-width: 120px; height: 32px; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 12px; border: 0; border-radius: 16px; background: transparent; color: var(--ib-color-on-surface-variant); font-size: 12px; cursor: pointer; }

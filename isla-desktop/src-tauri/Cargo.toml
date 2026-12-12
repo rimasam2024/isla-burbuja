@@ -27,6 +27,6 @@ base64 = "0.22"
 isla-core = { version = "0.0.1", path = "../../isla-core" }
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.101.0", features = ["Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_System_WinRT", "Win32_System_Registry", "Win32_System_Power", "Win32_System_Threading", "Win32_Storage_Packaging_Appx", "Foundation", "Foundation_Collections", "UI", "UI_ViewManagement", "UI_Notifications", "UI_Notifications_Management", "ApplicationModel", "Media_Control", "Storage_Streams", "Devices_Enumeration", "Devices_Power", "System_Power", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Devices_Display", "Win32_Graphics_Gdi"] }
+windows = { version = "0.101.0", features = ["Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_System_WinRT", "Win32_System_Registry", "Win32_System_Power", "Win32_System_Threading", "Win32_Storage_Packaging_Appx", "Foundation", "Foundation_Collections", "UI", "UI_ViewManagement", "UI_Notifications", "UI_Notifications_Management", "ApplicationModel", "Media_Control", "Storage_Streams", "Devices_Enumeration", "Devices_Power", "System_Power", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Devices_Display", "Win32_Graphics_Gdi", "Win32_System_DataExchange", "Win32_System_Memory"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

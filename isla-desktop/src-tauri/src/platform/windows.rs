@@ -1,5 +1,5 @@
-pub mod brightness;
 pub mod battery;
+pub mod brightness;
 pub mod devices;
 pub mod downloads;
 pub mod hover;

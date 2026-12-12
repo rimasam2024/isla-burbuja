@@ -1,4 +1,8 @@
 #[cfg(any(windows, target_os = "macos"))]
+#[allow(dead_code)]
+mod clipboard;
+#[allow(dead_code)]
+mod launcher;
 mod platform;
 
 use isla_core::{
@@ -300,6 +304,31 @@ fn set_level(kind: String, value: f32) -> Result<(), String> {
     }
 }
 
+/// Aplicaciones con audio y su volumen individual.
+#[cfg(windows)]
+#[tauri::command]
+fn get_app_volumes() -> Vec<platform::windows::volume::AppVolume> {
+    platform::windows::volume::list_apps()
+}
+
+#[cfg(not(windows))]
+#[tauri::command]
+fn get_app_volumes() -> Vec<String> {
+    Vec::new()
+}
+
+/// Ajusta el volumen (0 a 1) de una aplicación por nombre de proceso.
+#[tauri::command]
+fn set_app_volume(name: String, value: f32) -> Result<(), String> {
+    #[cfg(windows)]
+    return platform::windows::volume::set_app(&name, value);
+    #[cfg(not(windows))]
+    {
+        let _ = (name, value);
+        Err("Volumen por aplicación no disponible en esta plataforma todavía".into())
+    }
+}
+
 /// Muestra la tarjeta de controles (volumen y brillo) en la isla.
 pub(crate) fn show_controls(app: &tauri::AppHandle) {
     use isla_core::{Card, Priority};
@@ -575,7 +604,9 @@ pub fn run() {
             get_theme,
             list_monitors,
             get_levels,
-            set_level
+            set_level,
+            get_app_volumes,
+            set_app_volume
         ])
         .build(tauri::generate_context!())
         .expect("error al iniciar la aplicación")

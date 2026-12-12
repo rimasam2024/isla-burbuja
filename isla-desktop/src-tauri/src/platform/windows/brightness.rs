@@ -2,7 +2,7 @@
 
 use windows::Win32::Devices::Display::{
     DestroyPhysicalMonitors, GetMonitorBrightness, GetNumberOfPhysicalMonitorsFromHMONITOR,
-    GetPhysicalMonitorsFromHMONITOR, SetMonitorBrightness, PHYSICAL_MONITOR,
+    GetPhysicalMonitorsFromHMONITOR, PHYSICAL_MONITOR, SetMonitorBrightness,
 };
 use windows::Win32::Foundation::{HANDLE, HWND};
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTOPRIMARY, MonitorFromWindow};
@@ -51,8 +51,7 @@ fn normalize(value: u32, minimum: u32, maximum: u32) -> Option<f32> {
 
 fn denormalize(level: f32, minimum: u32, maximum: u32) -> Option<u32> {
     (maximum > minimum).then(|| {
-        (minimum as f64 + level.clamp(0.0, 1.0) as f64 * (maximum - minimum) as f64).round()
-            as u32
+        (minimum as f64 + level.clamp(0.0, 1.0) as f64 * (maximum - minimum) as f64).round() as u32
     })
 }
 
