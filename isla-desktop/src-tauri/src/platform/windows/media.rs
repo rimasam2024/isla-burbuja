@@ -74,7 +74,6 @@ pub fn start(app: tauri::AppHandle) {
                 return;
             }
         };
-        eprintln!("[media] gestor SMTC listo");
         attach(&app, &manager);
         let for_manager = app.clone();
         let handler = TypedEventHandler::new(move |sender: windows::core::Ref<Manager>, _| {

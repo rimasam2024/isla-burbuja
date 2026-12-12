@@ -128,10 +128,6 @@ fn timer_worker(timer: Arc<TimerControl>, state: Weak<AppState>) {
 /// Punto único por el que las fuentes nativas (multimedia, sistema, descargas…)
 /// entregan eventos al motor. Es seguro llamarlo desde cualquier hilo.
 pub(crate) fn ingest(app: &tauri::AppHandle, event: IslandEvent) {
-    #[cfg(debug_assertions)]
-    if !matches!(event, IslandEvent::Media { .. }) {
-        eprintln!("[evento] {event:?}");
-    }
     let Some(state) = app.try_state::<Arc<AppState>>() else {
         return;
     };
