@@ -30,7 +30,9 @@ struct Active {
     tokens: [i64; 3],
 }
 
-static ACTIVE: Mutex<Option<Active>> = Mutex::new(None);
+static ACTIVE: Mutex<Vec<Active>> = Mutex::new(Vec::new());
+/// Aplicación que Windows considera la sesión actual (desempata si nadie suena).
+static CURRENT_ID: Mutex<Option<String>> = Mutex::new(None);
 /// Id (aplicación) del último evento enviado, para retirarlo si la sesión desaparece.
 static LAST_APP: Mutex<Option<String>> = Mutex::new(None);
 /// Clave de la última carátula enviada (evita recargarla en cada cambio de posición).
@@ -61,6 +63,16 @@ pub fn start(app: tauri::AppHandle) {
         if manager.CurrentSessionChanged(&handler).is_err() {
             return;
         }
+        // Spotify, el navegador y VLC pueden ser sesiones distintas a la «actual».
+        let for_sessions = app.clone();
+        let sessions_handler =
+            TypedEventHandler::new(move |sender: windows::core::Ref<Manager>, _| {
+                if let Some(manager) = sender.as_ref() {
+                    attach(&for_sessions, manager);
+                }
+                Ok(())
+            });
+        let _ = manager.SessionsChanged(&sessions_handler);
         // El gestor debe seguir vivo mientras la aplicación esté abierta.
         loop {
             std::thread::park();
@@ -68,44 +80,58 @@ pub fn start(app: tauri::AppHandle) {
     });
 }
 
-/// Se engancha a la sesión actual del gestor (o limpia la tarjeta si no hay).
+/// Se engancha a todas las sesiones del gestor (o limpia la tarjeta si no hay).
 fn attach(app: &tauri::AppHandle, manager: &Manager) {
     detach();
-    let Ok(session) = manager.GetCurrentSession() else {
+    if let Ok(mut id) = CURRENT_ID.lock() {
+        *id = manager
+            .GetCurrentSession()
+            .and_then(|s| s.SourceAppUserModelId())
+            .ok()
+            .map(|s| s.to_string_lossy());
+    }
+    let sessions: Vec<Session> = manager
+        .GetSessions()
+        .map(|list| list.into_iter().collect())
+        .unwrap_or_default();
+    if sessions.is_empty() {
         retire(app);
         return;
-    };
-    let register = |kind: u8| -> Option<i64> {
-        let app = app.clone();
-        match kind {
-            0 => session
-                .MediaPropertiesChanged(&TypedEventHandler::new(move |_, _| {
-                    refresh(&app, true);
-                    Ok(())
-                }))
-                .ok(),
-            1 => session
-                .PlaybackInfoChanged(&TypedEventHandler::new(move |_, _| {
-                    refresh(&app, false);
-                    Ok(())
-                }))
-                .ok(),
-            _ => session
-                .TimelinePropertiesChanged(&TypedEventHandler::new(move |_, _| {
-                    refresh(&app, false);
-                    Ok(())
-                }))
-                .ok(),
+    }
+    let mut active = Vec::new();
+    for session in sessions {
+        let register = |kind: u8| -> Option<i64> {
+            let app = app.clone();
+            match kind {
+                0 => session
+                    .MediaPropertiesChanged(&TypedEventHandler::new(move |_, _| {
+                        refresh(&app, true);
+                        Ok(())
+                    }))
+                    .ok(),
+                1 => session
+                    .PlaybackInfoChanged(&TypedEventHandler::new(move |_, _| {
+                        refresh(&app, true);
+                        Ok(())
+                    }))
+                    .ok(),
+                _ => session
+                    .TimelinePropertiesChanged(&TypedEventHandler::new(move |_, _| {
+                        refresh(&app, false);
+                        Ok(())
+                    }))
+                    .ok(),
+            }
+        };
+        if let (Some(a), Some(b), Some(c)) = (register(0), register(1), register(2)) {
+            active.push(Active {
+                session: session.clone(),
+                tokens: [a, b, c],
+            });
         }
-    };
-    let (Some(a), Some(b), Some(c)) = (register(0), register(1), register(2)) else {
-        return;
-    };
-    if let Ok(mut active) = ACTIVE.lock() {
-        *active = Some(Active {
-            session,
-            tokens: [a, b, c],
-        });
+    }
+    if let Ok(mut slot) = ACTIVE.lock() {
+        *slot = active;
     }
     refresh(app, true);
 }
@@ -114,7 +140,7 @@ fn detach() {
     let Ok(mut active) = ACTIVE.lock() else {
         return;
     };
-    if let Some(old) = active.take() {
+    for old in active.drain(..) {
         let _ = old.session.RemoveMediaPropertiesChanged(old.tokens[0]);
         let _ = old.session.RemovePlaybackInfoChanged(old.tokens[1]);
         let _ = old.session.RemoveTimelinePropertiesChanged(old.tokens[2]);
@@ -134,11 +160,29 @@ fn retire(app: &tauri::AppHandle) {
     let _ = app.emit("island://artwork", Option::<String>::None);
 }
 
+/// Sesión a mostrar: la que está sonando; si ninguna, la actual de Windows; si no, la primera.
 fn current_session() -> Option<Session> {
-    ACTIVE
-        .lock()
-        .ok()
-        .and_then(|a| a.as_ref().map(|a| a.session.clone()))
+    let active = ACTIVE.lock().ok()?;
+    let playing = active.iter().find(|a| {
+        a.session
+            .GetPlaybackInfo()
+            .and_then(|info| info.PlaybackStatus())
+            .is_ok_and(|status| status == Status::Playing)
+    });
+    if let Some(a) = playing {
+        return Some(a.session.clone());
+    }
+    let current = CURRENT_ID.lock().ok().and_then(|id| id.clone());
+    active
+        .iter()
+        .find(|a| {
+            current.is_some()
+                && a.session
+                    .SourceAppUserModelId()
+                    .is_ok_and(|id| Some(id.to_string_lossy()) == current)
+        })
+        .or_else(|| active.first())
+        .map(|a| a.session.clone())
 }
 
 fn ticks_to_ms(span: TimeSpan) -> u64 {
@@ -210,8 +254,11 @@ fn refresh(app: &tauri::AppHandle, with_artwork: bool) {
         }
         *last = Some((key, position_ms, now));
     }
-    if let Ok(mut last) = LAST_APP.lock() {
-        *last = Some(app_name.clone());
+    if let Ok(mut last) = LAST_APP.lock()
+        && let Some(previous) = last.replace(app_name.clone())
+        && previous != app_name
+    {
+        crate::ingest(app, IslandEvent::Dismiss { id: previous });
     }
     crate::ingest(
         app,

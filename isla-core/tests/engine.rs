@@ -210,3 +210,46 @@ fn media_en_pausa_cede_ante_progress() {
     assert_eq!(current.slot, Slot::Progress);
     assert_eq!(current.source_id, "p1");
 }
+
+#[test]
+fn aviso_de_sistema_se_ve_sobre_multimedia_y_caduca() {
+    let mut e = engine();
+    e.push_event(media(true), 0);
+    let s = e.push_event(
+        IslandEvent::System {
+            kind: SystemKind::Bluetooth,
+            on: true,
+            value: None,
+            label: Some("Auriculares".into()),
+        },
+        1_000,
+    );
+    assert!(matches!(
+        s.current.as_ref().map(|i| &i.event),
+        Some(IslandEvent::System { .. })
+    ));
+    let s = e.tick(1_000 + BehaviorConfig::default().system_ms);
+    assert!(matches!(
+        s.current.as_ref().map(|i| &i.event),
+        Some(IslandEvent::Media { .. })
+    ));
+}
+
+#[test]
+fn aviso_de_sistema_se_ve_sobre_multimedia_en_pausa() {
+    let mut e = engine();
+    e.push_event(media(false), 0);
+    let s = e.push_event(
+        IslandEvent::System {
+            kind: SystemKind::Usb,
+            on: true,
+            value: None,
+            label: None,
+        },
+        500,
+    );
+    assert!(matches!(
+        s.current.as_ref().map(|i| &i.event),
+        Some(IslandEvent::System { .. })
+    ));
+}

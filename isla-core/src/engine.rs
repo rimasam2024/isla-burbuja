@@ -203,10 +203,21 @@ impl Engine {
             .then(|| self.mode_since_ms.saturating_add(self.behavior.settle_ms))
     }
 
+    /// Categoría efectiva para elegir tarjeta. Un aviso de sistema temporal
+    /// (conectar auriculares, batería…) debe verse aunque suene música; al
+    /// caducar, la multimedia vuelve a ocupar la isla.
+    fn rank_slot(item: &DisplayItem) -> Slot {
+        if item.slot == Slot::System && item.expires_at_ms.is_some() {
+            Slot::Notification
+        } else {
+            item.slot
+        }
+    }
+
     fn best(&self) -> Option<&DisplayItem> {
         self.items
             .iter()
-            .max_by_key(|item| (item.slot, item.priority, item.updated_ms))
+            .max_by_key(|item| (Self::rank_slot(item), item.priority, item.updated_ms))
     }
 
     fn reconcile(&mut self, now_ms: u64) {

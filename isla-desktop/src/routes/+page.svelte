@@ -8,8 +8,21 @@
   let themeStyle: HTMLStyleElement;
   let icon = $derived(String(snapshot.current?.event.type ?? "media"));
   let card = $derived((snapshot.current?.event.card as Record<string, unknown> | undefined) ?? {});
-  let title = $derived(String(snapshot.current?.event.title ?? snapshot.current?.event.label ?? snapshot.current?.event.caller ?? card.title ?? (icon === "system" ? "Aviso del sistema" : "Isla Burbuja")));
-  let subtitle = $derived(String(snapshot.current?.event.artist ?? snapshot.current?.event.body ?? snapshot.current?.event.app ?? card.subtitle ?? card.provider ?? ""));
+  const systemNames: Record<string, [string, string]> = {
+    battery: ["Batería", "Batería"], charging: ["Cargando", "Sin cargador"], bluetooth: ["Bluetooth conectado", "Bluetooth desconectado"],
+    usb: ["USB conectado", "USB desconectado"], wifi: ["Wi-Fi conectado", "Wi-Fi desconectado"], location: ["Ubicación en uso", "Ubicación libre"],
+    power_saver: ["Ahorro de batería activado", "Ahorro de batería desactivado"], unlock: ["Desbloqueado", "Bloqueado"],
+    microphone: ["Micrófono en uso", "Micrófono libre"], camera: ["Cámara en uso", "Cámara libre"],
+  };
+  let systemTitle = $derived.by(() => {
+    const e = snapshot.current?.event;
+    if (!e || e.type !== "system") return null;
+    const names = systemNames[String(e.kind)] ?? ["Aviso del sistema", "Aviso del sistema"];
+    const text = e.kind === "battery" && typeof e.value === "number" ? `Batería ${Math.round(e.value)} %` : names[e.on ? 0 : 1];
+    return text;
+  });
+  let title = $derived(systemTitle ?? String(snapshot.current?.event.title ?? snapshot.current?.event.label ?? snapshot.current?.event.caller ?? card.title ?? "Isla Burbuja"));
+  let subtitle = $derived(icon === "system" ? String(snapshot.current?.event.label ?? "") : String(snapshot.current?.event.artist ?? snapshot.current?.event.body ?? snapshot.current?.event.app ?? card.subtitle ?? card.provider ?? ""));
   let progress = $derived(Number(snapshot.current?.event.fraction ?? 0));
   let artwork = $state<string | null>(null);
   let now = $state(Date.now());
