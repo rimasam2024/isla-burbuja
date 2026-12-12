@@ -2,7 +2,7 @@
 
 Isla dinámica propia para **Android, Windows y macOS** (iOS en la Fase 8). Muestra música, llamadas, notificaciones, descargas y avisos del sistema en una cápsula que se despliega, con controles y utilidades a mano. Sin muros de pago, sin anuncios y sin límites: todo está desbloqueado.
 
-> Estado actual: **v0.1.0 (en desarrollo, sin publicar)**. Fases 0 a 3 completadas, con puntos aún sin verificar en ejecución real (ver [Estado](#estado)).
+> Estado actual: **v0.1.0 (en desarrollo, sin publicar)**. Fases 0 a 4 completadas, con puntos aún sin verificar en ejecución real (ver [Estado](#estado)).
 
 ## Qué hace hoy
 
@@ -14,6 +14,10 @@ Isla dinámica propia para **Android, Windows y macOS** (iOS en la Fase 8). Mues
 **Multimedia y eventos**
 - Música con carátula, barra de progreso con tiempo transcurrido y total (`h:mm:ss` con horas), salto tocando la barra y controles anterior, pausa y siguiente.
 - Notificaciones, llamadas, descargas, batería, Bluetooth, USB, micrófono y cámara en uso.
+
+**Comidas (Fase 4)**
+- Tarjetas con tu plan de la PWA de Comidas: «Hoy comes…», «Saca del congelador», «Hoy toca compra» y «Sobras por consumir», con acciones «Comida hecha», «Cena hecha» y «Abrir».
+- Alta en dos pasos (dirección de la PWA, luego correo con contraseña o código). Se actualiza en vivo por Realtime; sin sesión o desactivado no hace ninguna llamada. Guía: [docs/comidas.md](docs/comidas.md).
 
 **Utilidades (Fase 3)**
 - Escritorio: volumen, brillo y volumen por aplicación; lanzador de programas y scripts; historial del portapapeles; atajos globales configurables; exportar e importar la configuración.
@@ -32,7 +36,7 @@ Isla dinámica propia para **Android, Windows y macOS** (iOS en la Fase 8). Mues
 
 | Carpeta | Contenido |
 |---|---|
-| `isla-core` | Núcleo en Rust: protocolo de eventos, motor de la isla, configuración y temas. UniFFI genera los enlaces de Kotlin y Swift. |
+| `isla-core` | Núcleo en Rust: protocolo de eventos, motor de la isla, configuración, temas y cliente de Comidas. UniFFI genera los enlaces de Kotlin y Swift. |
 | `isla-desktop` | Tauri 2 + Svelte 5. Capa nativa con `windows-rs` (Windows) y FFI/`objc2` (macOS). |
 | `isla-android` | Kotlin + Jetpack Compose + Material 3 Expressive. |
 | `docs` | [Roadmap técnico](docs/ROADMAP.md) y guías. |
@@ -71,13 +75,13 @@ Comprobaciones que ejecuta la CI: `cargo fmt`, `cargo clippy -- -D warnings`, `c
 | 1 | Core, temas y render base | Hecha |
 | 2 | Multimedia, notificaciones y eventos | Hecha en Windows y Android; macOS sin verificar |
 | 3 | Controles, gestos, atajos y utilidades | Hecha; macOS sin compilar en un Mac |
-| 4 | Módulo Comidas | Pendiente |
+| 4 | Módulo Comidas | Hecha en escritorio y Android (compila); sin probar con cuenta real ni en móvil |
 | 5 | Módulo privado | Pendiente (vive en un repositorio aparte) |
 | 6 | Sincronización Android ↔ PC | Pendiente |
 | 7 | Optimización y distribución | Pendiente |
 | 8 | iOS | Pendiente |
 
-Sin verificar en ejecución real: sliders de escritorio (<50 ms), volumen por aplicación, brillo DDC, todo lo de macOS y la importación en PC de una configuración exportada desde Android.
+Sin verificar en ejecución real: flujo de Comidas con cuenta real, latencia de Realtime (<2 s), código por correo y la app de Android en un móvil; sliders de escritorio (<50 ms), volumen por aplicación, brillo DDC, todo lo de macOS y la importación en PC de una configuración exportada desde Android.
 
 ## Versiones
 
@@ -85,7 +89,7 @@ El historial detallado está en [CHANGELOG.md](CHANGELOG.md). Este README se act
 
 | Versión | Fase | Resumen |
 |---|---|---|
-| 0.1.0 (sin publicar) | 0 a 3 | Isla con multimedia y eventos, controles, lanzador, portapapeles, atajos, QR y gestos |
+| 0.1.0 (sin publicar) | 0 a 4 | Isla con multimedia y eventos, controles, lanzador, portapapeles, atajos, QR, gestos y módulo Comidas |
 
 ## Licencia
 
