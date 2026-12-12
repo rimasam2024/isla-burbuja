@@ -34,6 +34,7 @@ pub fn save(path: &Path, entries: &[LaunchEntry]) -> std::io::Result<()> {
     let bytes = serde_json::to_vec_pretty(entries)
         .map_err(|error| std::io::Error::other(error.to_string()))?;
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)?;
     let file_name = path.file_name().unwrap_or_default().to_string_lossy();
     let (temporary, mut file) = loop {
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);

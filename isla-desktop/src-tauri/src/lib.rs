@@ -361,6 +361,34 @@ pub(crate) fn show_panel(app: &tauri::AppHandle, id: &str, title: &str) {
     }
 }
 
+/// Abre el selector de archivos del sistema para elegir un programa o script.
+#[tauri::command]
+async fn pick_launch_file(app: tauri::AppHandle) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    app.dialog()
+        .file()
+        .add_filter(
+            "Programas y scripts",
+            &["exe", "lnk", "bat", "cmd", "ps1", "py", "sh"],
+        )
+        .add_filter("Todos los archivos", &["*"])
+        .blocking_pick_file()
+        .and_then(|path| path.into_path().ok())
+        .map(|path| path.to_string_lossy().into_owned())
+}
+
+/// Alarga la ventana para las tarjetas con listas (lanzador y portapapeles).
+#[tauri::command]
+fn set_panel_tall(tall: bool, window: tauri::WebviewWindow) -> Result<(), String> {
+    let height = if tall { 380.0 } else { 200.0 };
+    window
+        .set_size(tauri::LogicalSize::new(420.0, height))
+        .map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    platform::windows::hover::update_rect(&window);
+    Ok(())
+}
+
 fn tools(state: &tauri::State<'_, Arc<Tools>>) -> Arc<Tools> {
     Arc::clone(state)
 }
@@ -677,6 +705,7 @@ fn place_window(window: &WebviewWindow, config: &IslandConfig) -> tauri::Result<
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_shortcuts(["ctrl+alt+i", "ctrl+alt+l", "ctrl+alt+v"])
@@ -730,6 +759,12 @@ pub fn run() {
                 platform::windows::downloads::start(app.handle().clone());
                 platform::windows::notifications::start(app.handle().clone());
                 let watched = Arc::clone(&tools);
+                if let Some(text) = clipboard::read_text()
+                    && let Ok(mut history) = tools.clip.lock()
+                    && history.push(text, now_ms())
+                {
+                    let _ = clipboard::save(&history, &tools.clip_path);
+                }
                 clipboard::listen(move |text| {
                     if let Ok(mut history) = watched.clip.lock()
                         && history.push(text, now_ms())
@@ -758,6 +793,8 @@ pub fn run() {
             set_level,
             get_app_volumes,
             set_app_volume,
+            pick_launch_file,
+            set_panel_tall,
             launcher_list,
             launcher_add,
             launcher_remove,

@@ -142,6 +142,7 @@ pub fn save(h: &ClipboardHistory, path: &Path) -> io::Result<()> {
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
+    fs::create_dir_all(parent)?;
     let file_name = path.file_name().unwrap_or_default().to_string_lossy();
     let mut temp_path = None;
     let mut temp_file = None;
