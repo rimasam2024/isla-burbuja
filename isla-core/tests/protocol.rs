@@ -9,7 +9,11 @@ fn sample_card() -> Card {
         subtitle: Some("Descongelar pollo".into()),
         icon: None,
         progress: Some(0.5),
-        actions: vec![CardAction { id: "done".into(), label: "Hecho".into(), icon: None }],
+        actions: vec![CardAction {
+            id: "done".into(),
+            label: "Hecho".into(),
+            icon: None,
+        }],
         expires_at_ms: None,
     }
 }
@@ -31,10 +35,26 @@ fn all_events() -> Vec<IslandEvent> {
             body: "¿Vienes?".into(),
             can_reply: true,
         },
-        IslandEvent::Progress { id: "d1".into(), label: "archivo.zip".into(), fraction: 0.25, done: false },
-        IslandEvent::Call { id: "c1".into(), caller: "Mamá".into(), state: CallState::Ringing },
-        IslandEvent::System { kind: SystemKind::Battery, on: true, value: Some(80.0), label: None },
-        IslandEvent::Provider { card: sample_card() },
+        IslandEvent::Progress {
+            id: "d1".into(),
+            label: "archivo.zip".into(),
+            fraction: 0.25,
+            done: false,
+        },
+        IslandEvent::Call {
+            id: "c1".into(),
+            caller: "Mamá".into(),
+            state: CallState::Ringing,
+        },
+        IslandEvent::System {
+            kind: SystemKind::Battery,
+            on: true,
+            value: Some(80.0),
+            label: None,
+        },
+        IslandEvent::Provider {
+            card: sample_card(),
+        },
         IslandEvent::Dismiss { id: "n1".into() },
     ]
 }
@@ -74,27 +94,48 @@ fn optional_fields_can_be_omitted() {
 #[test]
 fn rejects_other_versions() {
     let json = r#"{"v":2,"device":"pc","ts_ms":1,"event":{"type":"dismiss","id":"x"}}"#;
-    assert!(matches!(decode_envelope(json.into()), Err(CoreError::UnsupportedVersion { found: 2, .. })));
+    assert!(matches!(
+        decode_envelope(json.into()),
+        Err(CoreError::UnsupportedVersion { found: 2, .. })
+    ));
 }
 
 #[test]
 fn rejects_out_of_range_progress() {
     for bad in [1.5_f32, -0.1, f32::NAN] {
-        let ev = IslandEvent::Progress { id: "d".into(), label: "x".into(), fraction: bad, done: false };
-        assert!(matches!(encode_envelope(Envelope::new("pc", 1, ev)), Err(CoreError::OutOfRange { .. })));
+        let ev = IslandEvent::Progress {
+            id: "d".into(),
+            label: "x".into(),
+            fraction: bad,
+            done: false,
+        };
+        assert!(matches!(
+            encode_envelope(Envelope::new("pc", 1, ev)),
+            Err(CoreError::OutOfRange { .. })
+        ));
     }
 }
 
 #[test]
 fn rejects_garbage() {
-    assert!(matches!(decode_envelope("{no".into()), Err(CoreError::InvalidJson { .. })));
+    assert!(matches!(
+        decode_envelope("{no".into()),
+        Err(CoreError::InvalidJson { .. })
+    ));
     let unknown = r#"{"v":1,"device":"pc","ts_ms":1,"event":{"type":"teleport"}}"#;
-    assert!(matches!(decode_envelope(unknown.into()), Err(CoreError::InvalidJson { .. })));
+    assert!(matches!(
+        decode_envelope(unknown.into()),
+        Err(CoreError::InvalidJson { .. })
+    ));
 }
 
 #[test]
 fn priority_order() {
-    assert!(Priority::Critical > Priority::High && Priority::High > Priority::Normal && Priority::Normal > Priority::Low);
+    assert!(
+        Priority::Critical > Priority::High
+            && Priority::High > Priority::Normal
+            && Priority::Normal > Priority::Low
+    );
 }
 
 #[test]
