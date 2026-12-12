@@ -1,0 +1,134 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  # Núcleo Rust compartido: formato, lint y tests.
+  core:
+    name: Core (Rust)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Instalar Rust stable con clippy y rustfmt
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache de Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Comprobar formato
+        run: cargo fmt -p isla-core -- --check
+
+      - name: Clippy (sin warnings)
+        run: cargo clippy -p isla-core -- -D warnings
+
+      - name: Tests
+        run: cargo test -p isla-core
+
+  # Escritorio (Tauri 2): frontend npm y crate Rust en Windows y macOS.
+  desktop:
+    name: Desktop (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Instalar Node 22 con caché de npm
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: isla-desktop/package-lock.json
+
+      - name: Instalar dependencias del frontend
+        working-directory: isla-desktop
+        run: npm ci
+
+      - name: Compilar el frontend
+        working-directory: isla-desktop
+        run: npm run build
+
+      - name: Instalar Rust stable con clippy
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache de Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Clippy del escritorio (sin warnings)
+        run: cargo clippy -p isla-desktop -- -D warnings
+
+      - name: Compilar el escritorio
+        run: cargo build -p isla-desktop
+
+  # Android: Rust con targets de Android + NDK + Gradle.
+  android:
+    name: Android
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Instalar Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Configurar el SDK de Android
+        uses: android-actions/setup-android@v3
+
+      - name: Instalar NDK 30.0.16248370
+        run: sdkmanager "ndk;30.0.16248370"
+
+      - name: Exportar ANDROID_NDK_HOME
+        run: echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+
+      - name: Instalar Rust stable con targets de Android
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Cache de Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Instalar cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Compilar APK de depuración
+        working-directory: isla-android
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug
+
+  # Guardia: el módulo privado AiLita nunca debe aparecer en el repo público.
+  no-ailita:
+    name: Sin referencias a AiLita
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Buscar cadenas prohibidas
+        run: |
+          if git grep -i -n -E 'ailita|[^0-9a-f]8765[^0-9a-f]' -- . \
+            ':(exclude)Cargo.lock' \
+            ':(exclude)**/package-lock.json' \
+            ':(exclude)CLAUDE.md' \
+            ':(exclude)docs/' \
+            ':(exclude).gitignore' \
+            ':(exclude).github/'; then
+            echo "::error::Se encontró una referencia al módulo privado en el repositorio público."
+            exit 1
+          fi
+          echo "No se encontraron referencias prohibidas."

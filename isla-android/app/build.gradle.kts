@@ -1,0 +1,100 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+val repoRoot = rootProject.projectDir.parentFile
+val generatedBindings = layout.buildDirectory.dir("generated/uniffi")
+
+android {
+    namespace = "com.islaburbuja.android"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.islaburbuja.android"
+        minSdk = 29
+        targetSdk = 35
+        versionCode = 1
+        versionName = "0.0.1"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Solo las ABI para las que se compila isla-core.
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+    }
+
+    buildFeatures {
+        compose = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    sourceSets["main"].java.srcDir(generatedBindings)
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
+// Rust: cargo en PATH o en ~/.cargo/bin (Windows y Linux).
+val cargoBin: String = run {
+    val exe = if (System.getProperty("os.name").startsWith("Windows")) "cargo.exe" else "cargo"
+    val home = File(System.getProperty("user.home"), ".cargo/bin/$exe")
+    if (home.exists()) home.absolutePath else "cargo"
+}
+val jniLibsDir = file("src/main/jniLibs")
+
+// Compila isla-core para arm64-v8a y x86_64 con cargo-ndk.
+val buildIslaCoreLibs by tasks.registering(Exec::class) {
+    workingDir = repoRoot
+    commandLine(cargoBin, "ndk", "-t", "arm64-v8a", "-t", "x86_64", "-o", jniLibsDir.absolutePath,
+        "build", "-p", "isla-core", "--release")
+    inputs.dir(File(repoRoot, "isla-core/src"))
+    inputs.file(File(repoRoot, "isla-core/Cargo.toml"))
+    outputs.dir(jniLibsDir)
+}
+
+// Compila isla-core para el host (debug, sin strip) para leer sus metadatos de UniFFI.
+val buildIslaCoreHost by tasks.registering(Exec::class) {
+    workingDir = repoRoot
+    commandLine(cargoBin, "build", "-p", "isla-core")
+    // Cargo ya es incremental; target/debug contiene binarios en uso que Gradle no puede hashear.
+    doNotTrackState("cargo gestiona su propia compilación incremental")
+}
+
+// Genera los bindings Kotlin de UniFFI.
+val buildIslaCore by tasks.registering(Exec::class) {
+    dependsOn(buildIslaCoreLibs, buildIslaCoreHost)
+    workingDir = repoRoot
+    val os = System.getProperty("os.name")
+    val hostLibName = when {
+        os.startsWith("Windows") -> "isla_core.dll"
+        os.startsWith("Mac") -> "libisla_core.dylib"
+        else -> "libisla_core.so"
+    }
+    val lib = File(repoRoot, "target/debug/$hostLibName")
+    commandLine(cargoBin, "run", "-q", "-p", "uniffi-bindgen", "--", "generate", "--library", lib.absolutePath,
+        "--language", "kotlin", "--out-dir", generatedBindings.get().asFile.absolutePath)
+    outputs.dir(generatedBindings)
+}
+
+tasks.named("preBuild") {
+    dependsOn(buildIslaCore)
+}
+
+dependencies {
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation(platform("androidx.compose:compose-bom:2024.10.01"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.compose.material3:material3")
+    implementation("net.java.dev.jna:jna:5.12.0@aar")
+
+    androidTestImplementation(platform("androidx.compose:compose-bom:2024.10.01"))
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+}

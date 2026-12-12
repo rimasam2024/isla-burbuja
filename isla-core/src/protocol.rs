@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 pub const PROTOCOL_VERSION: u32 = 1;
 
 /// Prioridad de una tarjeta: decide cuál se muestra si hay varias activas.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, uniffi::Enum)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, uniffi::Enum,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Priority {
     Low,
@@ -27,7 +29,7 @@ pub struct CardAction {
     pub icon: Option<String>,
 }
 
-/// Tarjeta genérica que aporta un proveedor (Comidas, AiLita…).
+/// Tarjeta genérica que aporta un proveedor (p. ej. Comidas).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct Card {
     pub id: String,
@@ -141,24 +143,36 @@ pub enum CoreError {
 
 impl Envelope {
     pub fn new(device: impl Into<String>, ts_ms: u64, event: IslandEvent) -> Self {
-        Self { v: PROTOCOL_VERSION, device: device.into(), ts_ms, event }
+        Self {
+            v: PROTOCOL_VERSION,
+            device: device.into(),
+            ts_ms,
+            event,
+        }
     }
 
     /// Comprueba versión y rangos.
     pub fn validate(&self) -> Result<(), CoreError> {
         if self.v != PROTOCOL_VERSION {
-            return Err(CoreError::UnsupportedVersion { found: self.v, expected: PROTOCOL_VERSION });
+            return Err(CoreError::UnsupportedVersion {
+                found: self.v,
+                expected: PROTOCOL_VERSION,
+            });
         }
         let check = |x: f32, what: &str| {
             if x.is_finite() && (0.0..=1.0).contains(&x) {
                 Ok(())
             } else {
-                Err(CoreError::OutOfRange { msg: format!("{what} = {x}") })
+                Err(CoreError::OutOfRange {
+                    msg: format!("{what} = {x}"),
+                })
             }
         };
         match &self.event {
             IslandEvent::Progress { fraction, .. } => check(*fraction, "fraction"),
-            IslandEvent::Provider { card } => card.progress.map_or(Ok(()), |p| check(p, "progress")),
+            IslandEvent::Provider { card } => {
+                card.progress.map_or(Ok(()), |p| check(p, "progress"))
+            }
             _ => Ok(()),
         }
     }

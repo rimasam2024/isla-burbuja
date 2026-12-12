@@ -1,156 +1,89 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
+  import { listen } from "@tauri-apps/api/event";
+  import { onMount } from "svelte";
 
-  let name = $state("");
-  let greetMsg = $state("");
+  let expanded = $state(false);
+  let title = $state("Cargando...");
+  let artist = $state("");
 
-  async function greet(event: Event) {
-    event.preventDefault();
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    greetMsg = await invoke("greet", { name });
-  }
+  onMount(() => {
+    let unlisten: (() => void) | undefined;
+    listen<{ inside: boolean }>("island://hover", (event) => {
+      expanded = event.payload.inside;
+    }).then((stop) => (unlisten = stop));
+
+    invoke<string>("demo_event").then((json) => {
+      const envelope = JSON.parse(json);
+      title = envelope.event.title;
+      artist = envelope.event.artist ?? "";
+    }).catch(() => {
+      title = "No se pudo cargar la demo";
+    });
+    return () => unlisten?.();
+  });
 </script>
 
-<main class="container">
-  <h1>Welcome to Tauri + Svelte</h1>
+<svelte:head>
+  <title>Isla Burbuja</title>
+</svelte:head>
 
-  <div class="row">
-    <a href="https://vite.dev" target="_blank">
-      <img src="/vite.svg" class="logo vite" alt="Vite Logo" />
-    </a>
-    <a href="https://tauri.app" target="_blank">
-      <img src="/tauri.svg" class="logo tauri" alt="Tauri Logo" />
-    </a>
-    <a href="https://svelte.dev" target="_blank">
-      <img src="/svelte.svg" class="logo svelte-kit" alt="SvelteKit Logo" />
-    </a>
-  </div>
-  <p>Click on the Tauri, Vite, and SvelteKit logos to learn more.</p>
-
-  <form class="row" onsubmit={greet}>
-    <input id="greet-input" placeholder="Enter a name..." bind:value={name} />
-    <button type="submit">Greet</button>
-  </form>
-  <p>{greetMsg}</p>
+<main class:expanded>
+  <div class="pill" aria-label="Isla Burbuja"></div>
+  <section class="card" aria-hidden={!expanded}>
+    <div class="art" aria-hidden="true">♫</div>
+    <div class="track">
+      <p class="eyebrow">REPRODUCIENDO AHORA</p>
+      <h1>{title}</h1>
+      <p class="artist">{artist}</p>
+    </div>
+    <div class="equalizer" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+  </section>
 </main>
 
 <style>
-.logo.vite:hover {
-  filter: drop-shadow(0 0 2em #747bff);
-}
-
-.logo.svelte-kit:hover {
-  filter: drop-shadow(0 0 2em #ff3e00);
-}
-
-:root {
-  font-family: Inter, Avenir, Helvetica, Arial, sans-serif;
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 400;
-
-  color: #0f0f0f;
-  background-color: #f6f6f6;
-
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  -webkit-text-size-adjust: 100%;
-}
-
-.container {
-  margin: 0;
-  padding-top: 10vh;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  text-align: center;
-}
-
-.logo {
-  height: 6em;
-  padding: 1.5em;
-  will-change: filter;
-  transition: 0.75s;
-}
-
-.logo.tauri:hover {
-  filter: drop-shadow(0 0 2em #24c8db);
-}
-
-.row {
-  display: flex;
-  justify-content: center;
-}
-
-a {
-  font-weight: 500;
-  color: #646cff;
-  text-decoration: inherit;
-}
-
-a:hover {
-  color: #535bf2;
-}
-
-h1 {
-  text-align: center;
-}
-
-input,
-button {
-  border-radius: 8px;
-  border: 1px solid transparent;
-  padding: 0.6em 1.2em;
-  font-size: 1em;
-  font-weight: 500;
-  font-family: inherit;
-  color: #0f0f0f;
-  background-color: #ffffff;
-  transition: border-color 0.25s;
-  box-shadow: 0 2px 2px rgba(0, 0, 0, 0.2);
-}
-
-button {
-  cursor: pointer;
-}
-
-button:hover {
-  border-color: #396cd8;
-}
-button:active {
-  border-color: #396cd8;
-  background-color: #e8e8e8;
-}
-
-input,
-button {
-  outline: none;
-}
-
-#greet-input {
-  margin-right: 5px;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color: #f6f6f6;
-    background-color: #2f2f2f;
+  :global(*) { box-sizing: border-box; }
+  :global(html, body) {
+    width: 420px; height: 160px; margin: 0; overflow: hidden;
+    background: transparent !important; color: #fff;
+    font-family: Inter, ui-sans-serif, system-ui, sans-serif;
   }
-
-  a:hover {
-    color: #24c8db;
+  :global(body) { user-select: none; }
+  main {
+    position: relative; width: 420px; height: 160px; margin: 0 auto;
+    display: flex; justify-content: center; align-items: flex-start;
   }
-
-  input,
-  button {
-    color: #ffffff;
-    background-color: #0f0f0f98;
+  .pill {
+    position: absolute; z-index: 2; top: 0; width: 180px; height: 36px;
+    background: #050505; border-radius: 0 0 20px 20px;
+    transition: opacity 240ms ease;
   }
-  button:active {
-    background-color: #0f0f0f69;
+  .card {
+    position: absolute; top: 0; left: 10px; width: 400px; height: 140px;
+    display: flex; align-items: center; gap: 18px; padding: 48px 24px 18px;
+    background: #111; border: 1px solid #292929; border-radius: 0 0 28px 28px;
+    box-shadow: 0 16px 38px #0005;
+    opacity: 0; transform: translateY(-10px) scale(.96); transform-origin: top center;
+    transition: transform 420ms cubic-bezier(.2, .85, .25, 1.18), opacity 180ms ease;
+    pointer-events: none;
   }
-}
-
+  .expanded .card { opacity: 1; transform: translateY(0) scale(1); }
+  .expanded .pill { opacity: 0; }
+  .art {
+    width: 66px; height: 66px; flex: 0 0 66px; display: grid; place-items: center;
+    border-radius: 18px; background: linear-gradient(140deg, #f8b65b, #b44b68 55%, #30254f);
+    font-size: 34px; color: #fff;
+  }
+  .track { min-width: 0; }
+  .eyebrow { margin: 0 0 7px; color: #9a9a9a; font-size: 9px; letter-spacing: .16em; font-weight: 700; }
+  h1 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 20px; letter-spacing: -.03em; }
+  .artist { margin: 4px 0 0; color: #aaa; font-size: 13px; }
+  .equalizer { display: flex; align-items: center; gap: 3px; height: 26px; margin-left: auto; }
+  .equalizer i { width: 3px; border-radius: 4px; background: #9c78ff; animation: pulse 650ms ease-in-out infinite alternate; }
+  .equalizer i:nth-child(1) { height: 9px; }
+  .equalizer i:nth-child(2) { height: 20px; animation-delay: 150ms; }
+  .equalizer i:nth-child(3) { height: 14px; animation-delay: 300ms; }
+  .equalizer i:nth-child(4) { height: 23px; animation-delay: 450ms; }
+  @keyframes pulse { to { transform: scaleY(.42); opacity: .6; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 </style>

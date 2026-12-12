@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "isla-desktop",
+  "productName": "Isla Burbuja",
   "version": "0.1.0",
   "identifier": "com.islaburbuja.desktop",
   "build": {
@@ -12,9 +12,17 @@
   "app": {
     "windows": [
       {
-        "title": "isla-desktop",
-        "width": 800,
-        "height": 600
+        "label": "island",
+        "title": "Isla Burbuja",
+        "width": 420,
+        "height": 160,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "shadow": false,
+        "resizable": false,
+        "focus": false
       }
     ],
     "security": {
