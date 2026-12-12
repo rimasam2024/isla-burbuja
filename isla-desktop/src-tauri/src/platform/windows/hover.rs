@@ -70,7 +70,6 @@ fn contains(rect: (i32, i32, i32, i32), x: i32, y: i32) -> bool {
 }
 
 pub fn start(app: AppHandle, window: WebviewWindow) {
-    update_rect(&window);
     let app_for_hook = app.clone();
     let window_for_hook = window.clone();
     let _ = STATE.set(Mutex::new(None));
@@ -85,6 +84,8 @@ pub fn start(app: AppHandle, window: WebviewWindow) {
             inside: false,
         });
     }
+    // El estado ya existe: ahora sí se pueden calcular los rectángulos.
+    update_rect(&window);
     thread::spawn(|| unsafe {
         let hook =
             SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), None, 0).expect("install mouse hook");

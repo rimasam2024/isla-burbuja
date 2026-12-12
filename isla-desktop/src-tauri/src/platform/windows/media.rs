@@ -34,16 +34,22 @@ static ACTIVE: Mutex<Option<Active>> = Mutex::new(None);
 /// Id (aplicación) del último evento enviado, para retirarlo si la sesión desaparece.
 static LAST_APP: Mutex<Option<String>> = Mutex::new(None);
 /// Clave de la última carátula enviada (evita recargarla en cada cambio de posición).
+static LAST_SENT: Mutex<Option<(String, u64, std::time::Instant)>> = Mutex::new(None);
 static LAST_ART_KEY: Mutex<Option<String>> = Mutex::new(None);
 
 pub fn start(app: tauri::AppHandle) {
     std::thread::spawn(move || {
-        if unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.is_err() {
-            return;
+        if let Err(e) = unsafe { RoInitialize(RO_INIT_MULTITHREADED) } {
+            eprintln!("[media] RoInitialize: {e}");
         }
-        let Ok(manager) = Manager::RequestAsync().and_then(|op| op.join()) else {
-            return;
+        let manager = match Manager::RequestAsync().and_then(|op| op.join()) {
+            Ok(m) => m,
+            Err(e) => {
+                eprintln!("[media] RequestAsync: {e}");
+                return;
+            }
         };
+        eprintln!("[media] gestor SMTC listo");
         attach(&app, &manager);
         let for_manager = app.clone();
         let handler = TypedEventHandler::new(move |sender: windows::core::Ref<Manager>, _| {
@@ -122,6 +128,9 @@ fn retire(app: &tauri::AppHandle) {
     if let Ok(mut key) = LAST_ART_KEY.lock() {
         *key = None;
     }
+    if let Ok(mut sent) = LAST_SENT.lock() {
+        *sent = None;
+    }
     let _ = app.emit("island://artwork", Option::<String>::None);
 }
 
@@ -141,8 +150,12 @@ fn refresh(app: &tauri::AppHandle, with_artwork: bool) {
     let Some(session) = current_session() else {
         return;
     };
-    let Ok(props) = session.TryGetMediaPropertiesAsync().and_then(|op| op.join()) else {
-        return;
+    let props = match session.TryGetMediaPropertiesAsync().and_then(|op| op.join()) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("[media] propiedades: {e}");
+            return;
+        }
     };
     let title = props.Title().map(|s| s.to_string_lossy()).unwrap_or_default();
     let artist = props
@@ -177,6 +190,25 @@ fn refresh(app: &tauri::AppHandle, with_artwork: bool) {
     };
     if title.is_empty() && artist.is_none() {
         return;
+    }
+    // SMTC repite eventos idénticos: solo se reenvía si algo cambió de verdad
+    // o si la posición se desvía de lo que la interfaz ya extrapola.
+    let key = format!("{app_name}\u{1f}{title}\u{1f}{artist:?}\u{1f}{playing}\u{1f}{duration_ms}");
+    let now = std::time::Instant::now();
+    if let Ok(mut last) = LAST_SENT.lock() {
+        if let Some((k, pos, at)) = last.as_ref()
+            && *k == key
+        {
+            let expected = if playing {
+                pos + now.duration_since(*at).as_millis() as u64
+            } else {
+                *pos
+            };
+            if expected.abs_diff(position_ms) < 1_500 {
+                return;
+            }
+        }
+        *last = Some((key, position_ms, now));
     }
     if let Ok(mut last) = LAST_APP.lock() {
         *last = Some(app_name.clone());
