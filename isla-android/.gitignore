@@ -1,4 +1,5 @@
 .gradle/
+.gradle-user/
 build/
 app/build/
 app/src/main/jniLibs/
