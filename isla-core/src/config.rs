@@ -159,9 +159,45 @@ pub enum MonitorChoice {
     Named,
 }
 
+/// Atajos globales del escritorio, como `ctrl+alt+i` (modificadores y tecla unidos por `+`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
+#[serde(default)]
+pub struct ShortcutsConfig {
+    pub controls: String,
+    pub launcher: String,
+    pub clipboard: String,
+    pub settings: String,
+}
+
+impl Default for ShortcutsConfig {
+    fn default() -> Self {
+        Self {
+            controls: "ctrl+alt+i".into(),
+            launcher: "ctrl+alt+l".into(),
+            clipboard: "ctrl+alt+v".into(),
+            settings: "ctrl+alt+o".into(),
+        }
+    }
+}
+
+const SHORTCUT_MODIFIERS: &[&str] = &["ctrl", "control", "alt", "shift", "super", "cmd", "meta"];
+
+/// Comprueba la forma de un atajo: al menos un modificador y exactamente una tecla.
+fn shortcut_is_valid(shortcut: &str) -> bool {
+    let parts: Vec<String> = shortcut
+        .split('+')
+        .map(|part| part.trim().to_ascii_lowercase())
+        .collect();
+    let (keys, mods): (Vec<_>, Vec<_>) = parts
+        .iter()
+        .partition(|part| !SHORTCUT_MODIFIERS.contains(&part.as_str()));
+    keys.len() == 1 && !keys[0].is_empty() && !mods.is_empty()
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, uniffi::Record)]
 #[serde(default)]
 pub struct DesktopConfig {
+    pub shortcuts: ShortcutsConfig,
     pub monitor: MonitorChoice,
     pub monitor_name: String,
     /// Desplazamiento en píxeles lógicos desde el centro del borde superior.
@@ -213,6 +249,26 @@ impl IslandConfig {
                     "android.{name}: desplazamiento {},{}",
                     p.offset_x_dp, p.offset_y_dp
                 ));
+            }
+        }
+        let sc = &self.desktop.shortcuts;
+        let all = [&sc.controls, &sc.launcher, &sc.clipboard, &sc.settings];
+        for (i, shortcut) in all.iter().enumerate() {
+            if !shortcut_is_valid(shortcut) {
+                return bad(format!(
+                    "desktop.shortcuts: «{shortcut}» no es un atajo válido"
+                ));
+            }
+            let norm = |s: &str| {
+                let mut parts: Vec<String> = s
+                    .split('+')
+                    .map(|p| p.trim().to_ascii_lowercase())
+                    .collect();
+                parts.sort();
+                parts
+            };
+            if all[..i].iter().any(|other| norm(other) == norm(shortcut)) {
+                return bad(format!("desktop.shortcuts: «{shortcut}» está repetido"));
             }
         }
         if !self.desktop.offset_x.is_finite() || !self.desktop.offset_y.is_finite() {
@@ -281,4 +337,41 @@ pub fn config_from_json(json: String) -> Result<IslandConfig, CoreError> {
 pub fn config_to_json(config: IslandConfig) -> Result<String, CoreError> {
     config.validate()?;
     serde_json::to_string_pretty(&config).map_err(|e| CoreError::InvalidJson { msg: e.to_string() })
+}
+
+#[cfg(test)]
+mod portability_tests {
+    use super::*;
+
+    #[test]
+    fn android_export_imports_on_desktop_and_keeps_both_sections() {
+        let mut android = IslandConfig::default();
+        android.theme.contrast = 0.5;
+        android.android.style = AndroidStyle::Circles;
+        let json = config_to_json(android.clone()).unwrap();
+        let imported = config_from_json(json).unwrap();
+        assert_eq!(imported.theme.contrast, 0.5);
+        assert_eq!(imported.android.style, AndroidStyle::Circles);
+        assert_eq!(imported.desktop, DesktopConfig::default());
+    }
+
+    #[test]
+    fn old_files_without_shortcuts_get_defaults() {
+        let imported =
+            config_from_json(r#"{"schema":1,"desktop":{"offset_x":3.0}}"#.into()).unwrap();
+        assert_eq!(imported.desktop.shortcuts, ShortcutsConfig::default());
+        assert_eq!(imported.desktop.offset_x, 3.0);
+    }
+
+    #[test]
+    fn invalid_or_repeated_shortcuts_are_rejected() {
+        for bad in ["i", "ctrl+alt", "ctrl+a+b", ""] {
+            let mut c = IslandConfig::default();
+            c.desktop.shortcuts.controls = bad.into();
+            assert!(c.validate().is_err(), "{bad}");
+        }
+        let mut c = IslandConfig::default();
+        c.desktop.shortcuts.launcher = "Alt+Ctrl+I".into();
+        assert!(c.validate().is_err());
+    }
 }

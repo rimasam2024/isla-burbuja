@@ -75,7 +75,36 @@
   let adding = $state(false);
   let newName = $state("");
   let newTarget = $state("");
-  let tall = $derived((launcher || clipboard) && snapshot.mode === "expanded");
+  let settings = $derived(icon === "provider" && card.provider === "settings");
+  type Config = { desktop: { shortcuts: Record<string, string> } } & Record<string, unknown>;
+  let cfg = $state<Config | null>(null);
+  let capturing = $state<string | null>(null);
+  const shortcutRows = [["controls", "Controles"], ["launcher", "Lanzador"], ["clipboard", "Portapapeles"], ["settings", "Ajustes"]] as const;
+  $effect(() => { if (settings) { toolMessage = ""; capturing = null; void invoke<Config>("get_config").then((value) => cfg = value).catch(() => {}); } });
+  const keyNames: Record<string, string> = { Escape: "", Backquote: "`", Minus: "-", Equal: "=", Comma: ",", Period: ".", Slash: "/" };
+  async function captureShortcut(event: KeyboardEvent, name: string) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === "Escape") { capturing = null; return; }
+    if (["Control", "Alt", "Shift", "Meta"].includes(event.key) || !cfg) return;
+    const mods = [event.ctrlKey && "ctrl", event.altKey && "alt", event.shiftKey && "shift", event.metaKey && "super"].filter(Boolean);
+    const code = event.code;
+    const key = code.startsWith("Key") ? code.slice(3).toLowerCase() : code.startsWith("Digit") ? code.slice(5) : (keyNames[code] ?? code.toLowerCase());
+    if (!mods.length || !key) { toolMessage = "Usa al menos un modificador (Ctrl, Alt…)"; return; }
+    const next = { ...cfg, desktop: { ...cfg.desktop, shortcuts: { ...cfg.desktop.shortcuts, [name]: [...mods, key].join("+") } } };
+    capturing = null;
+    try { cfg = await invoke<Config>("set_config", { config: next }); toolMessage = "Atajo guardado"; } catch (error) { toolMessage = String(error); }
+  }
+  async function exportConfig() {
+    try { toolMessage = (await invoke<boolean>("export_config")) ? "Configuración exportada" : ""; } catch (error) { toolMessage = String(error); }
+  }
+  async function importConfig() {
+    try {
+      const value = await invoke<Config | null>("import_config");
+      if (value) { cfg = value; toolMessage = "Configuración importada"; }
+    } catch (error) { toolMessage = String(error); }
+  }
+  let tall = $derived((launcher || clipboard || settings) && snapshot.mode === "expanded");
   $effect(() => { void invoke("set_panel_tall", { tall }).catch(() => {}); });
   async function browseTarget() {
     const path = await invoke<string | null>("pick_launch_file").catch(() => null);
@@ -228,6 +257,15 @@
             <div class="tool-row"><button class="tool-main" title={newTarget} onclick={browseTarget}>{newTarget || "Examinar…"}</button></div>
             <div class="tool-row"><button class="tool-main" onclick={addLaunch}>Guardar</button><button class="tool-x" aria-label="Cancelar" onclick={() => adding = false}>✕</button></div>
           {:else}<button class="tool-add" onclick={() => adding = true}>＋ Añadir</button>{/if}
+          {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
+        </div>
+      {:else if settings}
+        <div class="content tool" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="presentation">
+          {#each shortcutRows as [name, label]}
+            <div class="tool-row"><span class="app-name">{label}</span>
+              <button class="tool-main" onclick={() => { capturing = name; toolMessage = ""; }} onkeydown={(e) => capturing === name && void captureShortcut(e, name)} onblur={() => { if (capturing === name) capturing = null; }}>{capturing === name ? "Pulsa el atajo… (Esc cancela)" : (cfg?.desktop.shortcuts[name] ?? "…")}</button></div>
+          {/each}
+          <div class="tool-row"><button class="tool-main" onclick={exportConfig}>Exportar configuración</button><button class="tool-main" onclick={importConfig}>Importar</button></div>
           {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
         </div>
       {:else if clipboard}

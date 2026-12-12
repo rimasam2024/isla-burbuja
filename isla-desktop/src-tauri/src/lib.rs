@@ -518,13 +518,46 @@ fn get_config(state: tauri::State<'_, Arc<AppState>>) -> Result<IslandConfig, St
         .map(|c| c.clone())
 }
 
+/// Registra los atajos globales de la configuración, sustituyendo los anteriores.
+fn register_shortcuts(
+    app: &tauri::AppHandle,
+    shortcuts: &isla_core::ShortcutsConfig,
+) -> Result<(), String> {
+    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+    let manager = app.global_shortcut();
+    manager.unregister_all().map_err(|e| e.to_string())?;
+    for shortcut in [
+        &shortcuts.controls,
+        &shortcuts.launcher,
+        &shortcuts.clipboard,
+        &shortcuts.settings,
+    ] {
+        manager
+            .register(shortcut.as_str())
+            .map_err(|e| format!("No se pudo registrar «{shortcut}»: {e}"))?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn set_config(
     config: IslandConfig,
     state: tauri::State<'_, Arc<AppState>>,
 ) -> Result<IslandConfig, String> {
+    apply_config(config, state.inner())
+}
+
+/// Valida, guarda y aplica una configuración (también la importada de un archivo).
+fn apply_config(config: IslandConfig, state: &Arc<AppState>) -> Result<IslandConfig, String> {
     let json = config_to_json(config).map_err(|e| e.to_string())?;
     let validated = config_from_json(json.clone()).map_err(|e| e.to_string())?;
+    let previous = state.config.lock().map_err(|e| e.to_string())?.clone();
+    if previous.desktop.shortcuts != validated.desktop.shortcuts
+        && let Err(error) = register_shortcuts(&state.app, &validated.desktop.shortcuts)
+    {
+        let _ = register_shortcuts(&state.app, &previous.desktop.shortcuts);
+        return Err(error);
+    }
     if let Some(parent) = state.config_path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
@@ -535,7 +568,7 @@ fn set_config(
         .lock()
         .map_err(|e| e.to_string())?
         .set_behavior(validated.behavior.clone(), now_ms());
-    publish(state.inner(), snapshot);
+    publish(state, snapshot);
     if let Some(window) = state.app.get_webview_window("island") {
         let _ = place_window(&window, &validated);
     }
@@ -545,6 +578,50 @@ fn set_config(
     }
     emit_theme(&state.app, &validated);
     Ok(validated)
+}
+
+/// Guarda la configuración actual en un archivo JSON elegido por el usuario.
+#[tauri::command]
+async fn export_config(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<AppState>>,
+) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let config = state.config.lock().map_err(|e| e.to_string())?.clone();
+    let json = config_to_json(config).map_err(|e| e.to_string())?;
+    let Some(path) = app
+        .dialog()
+        .file()
+        .set_file_name("isla-burbuja-config.json")
+        .add_filter("Configuración (JSON)", &["json"])
+        .blocking_save_file()
+        .and_then(|path| path.into_path().ok())
+    else {
+        return Ok(false);
+    };
+    fs::write(path, json).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+/// Importa una configuración JSON (también la exportada desde Android) y la aplica.
+#[tauri::command]
+async fn import_config(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<AppState>>,
+) -> Result<Option<IslandConfig>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let Some(path) = app
+        .dialog()
+        .file()
+        .add_filter("Configuración (JSON)", &["json"])
+        .blocking_pick_file()
+        .and_then(|path| path.into_path().ok())
+    else {
+        return Ok(None);
+    };
+    let json = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let config = config_from_json(json).map_err(|e| e.to_string())?;
+    apply_config(config, state.inner()).map(Some)
 }
 
 #[tauri::command]
@@ -708,18 +785,30 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_shortcuts(["ctrl+alt+i", "ctrl+alt+l", "ctrl+alt+v"])
-                .expect("atajo no válido")
                 .with_handler(|app, shortcut, event| {
-                    use tauri_plugin_global_shortcut::{Code, ShortcutState};
+                    use tauri_plugin_global_shortcut::{Shortcut, ShortcutState};
                     if event.state != ShortcutState::Pressed {
                         return;
                     }
-                    match shortcut.key {
-                        Code::KeyL => show_panel(app, "launcher", "Lanzador"),
-                        Code::KeyV => show_panel(app, "clipboard", "Portapapeles"),
-                        _ => show_panel(app, "controls", "Controles"),
-                    }
+                    let Some(state) = app.try_state::<Arc<AppState>>() else {
+                        return;
+                    };
+                    let Ok(config) = state.config.lock() else {
+                        return;
+                    };
+                    let keys = &config.desktop.shortcuts;
+                    let is = |text: &str| text.parse::<Shortcut>().is_ok_and(|s| &s == shortcut);
+                    let panel = if is(&keys.launcher) {
+                        ("launcher", "Lanzador")
+                    } else if is(&keys.clipboard) {
+                        ("clipboard", "Portapapeles")
+                    } else if is(&keys.settings) {
+                        ("settings", "Ajustes")
+                    } else {
+                        ("controls", "Controles")
+                    };
+                    drop(config);
+                    show_panel(app, panel.0, panel.1);
                 })
                 .build(),
         )
@@ -738,6 +827,9 @@ pub fn run() {
                 timer: Arc::new(TimerControl::new()),
             });
             app.manage(Arc::clone(&state));
+            if let Err(error) = register_shortcuts(app.handle(), &config.desktop.shortcuts) {
+                eprintln!("{error}");
+            }
             let tools = Arc::new(Tools {
                 clip: Mutex::new(clipboard::load(&config_dir.join("clipboard.json"))),
                 clip_path: config_dir.join("clipboard.json"),
@@ -795,6 +887,8 @@ pub fn run() {
             set_level,
             get_app_volumes,
             set_app_volume,
+            export_config,
+            import_config,
             pick_launch_file,
             set_panel_tall,
             launcher_list,
