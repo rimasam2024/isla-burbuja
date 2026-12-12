@@ -62,7 +62,7 @@
   let controls = $derived(icon === "provider" && card.provider === "controls");
   let levels = $state<{ volume: number | null; brightness: number | null }>({ volume: null, brightness: null });
   $effect(() => { if (controls) void invoke<typeof levels>("get_levels").then((value) => levels = value); });
-  const controlRows = [["volume", "🔊", "Volumen"], ["brightness", "☀", "Brillo"]] as const;
+  const controlRows = [["brightness", "☀", "Brillo"], ["volume", "🔊", "Volumen"]] as const;
   // Lanzador y portapapeles: listas con buscador, abiertas con Ctrl+Alt+L y Ctrl+Alt+V.
   let launcher = $derived(icon === "provider" && card.provider === "launcher");
   let clipboard = $derived(icon === "provider" && card.provider === "clipboard");
@@ -104,7 +104,7 @@
       if (value) { cfg = value; toolMessage = "Configuración importada"; }
     } catch (error) { toolMessage = String(error); }
   }
-  let tall = $derived((controls || launcher || clipboard || settings) && snapshot.mode === "expanded");
+  let tall = $derived((controls || launcher || clipboard) && snapshot.mode === "expanded");
   $effect(() => { void invoke("set_panel_tall", { height: tall ? 380 : 200 }).catch(() => {}); });
   async function browseTarget() {
     const path = await invoke<string | null>("pick_launch_file").catch(() => null);
