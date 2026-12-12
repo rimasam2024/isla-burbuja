@@ -100,7 +100,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
             setContent {
                 IslandTheme(config) {
                     val placement = currentPlacement()
-                    val (sizeW, sizeH) = islandSizeDp(placement.widthDp, placement.heightDp, snapshot?.mode == IslandMode.EXPANDED)
+                    val (sizeW, sizeH) = islandSizeDp(placement.widthDp, placement.heightDp, snapshot?.mode == IslandMode.EXPANDED, snapshot?.tabs?.size ?: 0)
                     IslandShape(
                         style = config.android.style,
                         mode = snapshot?.mode ?: IslandMode.IDLE,
@@ -114,6 +114,9 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
                         onReply = { id, text -> IslandNotificationListener.replyTo(id, text) },
                         onFocusable = ::setFocusable,
                         onGesture = ::performGesture,
+                        tabs = tabItems(),
+                        onSelectTab = { updateSnapshot(engine.select(it, System.currentTimeMillis().toULong())) },
+                        onStepTab = { next -> updateSnapshot(engine.input(if (next) UserInput.NEXT else UserInput.PREVIOUS, System.currentTimeMillis().toULong())) },
                     )
                 }
             }
@@ -175,8 +178,30 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
         }
     }
 
+    private fun appLabel(pkg: String): String = runCatching {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+    }.getOrElse { pkg.substringAfterLast('.') }
+
+    /** Pestañas de las fuentes activas, con el nombre legible de cada aplicación. */
+    private fun tabItems(): List<TabItem> = snapshot?.tabs.orEmpty().map { tab ->
+        val label = if ('.' in tab.label) appLabel(tab.label) else tab.label
+        val glyph = when {
+            tab.id.startsWith("media:") -> "\u266B"
+            tab.slot.name == "CALL" -> "\u260E"
+            tab.slot.name == "PROGRESS" -> "\u2193"
+            tab.slot.name == "SYSTEM" -> "\u26A1"
+            else -> "\u25CF"
+        }
+        TabItem(tab.id, label, glyph, tab.selected)
+    }
+
     /** Ejecuta la acción que la configuración asigna al gesto (`tap`, `double_tap`, `swipe_left`…). */
     private fun performGesture(gesture: String) {
+        // Desplegada y con varias pestañas, deslizar a los lados cambia de pestaña.
+        if (snapshot?.mode == IslandMode.EXPANDED && (snapshot?.tabs?.size ?: 0) > 1 && (gesture == "swipe_left" || gesture == "swipe_right")) {
+            updateSnapshot(engine.input(if (gesture == "swipe_left") UserInput.NEXT else UserInput.PREVIOUS, System.currentTimeMillis().toULong()))
+            return
+        }
         val g = config.android.gestures
         val action = when (gesture) {
             "tap" -> g.tap
@@ -245,7 +270,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
         if (!::layout.isInitialized || !shown) return
         val p = currentPlacement()
         val density = resources.displayMetrics.density
-        val (w, h) = islandSizeDp(p.widthDp, p.heightDp, snapshot?.mode == IslandMode.EXPANDED)
+        val (w, h) = islandSizeDp(p.widthDp, p.heightDp, snapshot?.mode == IslandMode.EXPANDED, snapshot?.tabs?.size ?: 0)
         layout.width = (w * density).toInt().coerceAtLeast(1)
         layout.height = (h * density).toInt().coerceAtLeast(1)
         layout.x = (cutoutCenterX - resources.displayMetrics.widthPixels / 2 + p.offsetXDp * density).toInt()

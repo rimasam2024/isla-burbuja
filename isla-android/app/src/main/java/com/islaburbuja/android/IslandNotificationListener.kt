@@ -18,9 +18,13 @@ import uniffi.isla_core.SystemKind
 class IslandNotificationListener : NotificationListenerService() {
     private val controllers = mutableMapOf<String, MediaController>()
     private val sessionsListener = android.media.session.MediaSessionManager.OnActiveSessionsChangedListener { list -> trackSessions(list.orEmpty()) }
-    private val callback = object : MediaController.Callback() {
-        override fun onPlaybackStateChanged(state: PlaybackState?) { controllers.values.forEach { if (it.playbackState === state) emitMedia(it) } }
-        override fun onMetadataChanged(metadata: MediaMetadata?) { controllers.values.forEach { if (it.metadata === metadata) emitMedia(it) } }
+    private val callbacks = mutableMapOf<String, MediaController.Callback>()
+
+    /** Un callback por sesión: comparar objetos de estado por identidad perdía actualizaciones. */
+    private fun callbackFor(controller: MediaController) = object : MediaController.Callback() {
+        override fun onPlaybackStateChanged(state: PlaybackState?) = emitMedia(controller)
+        override fun onMetadataChanged(metadata: MediaMetadata?) = emitMedia(controller)
+        override fun onSessionDestroyed() = emit("dismiss", "id" to "media:${controller.packageName}")
     }
     private val replyActions = mutableMapOf<String, Pair<PendingIntent, RemoteInput>>()
     companion object {
@@ -62,15 +66,15 @@ class IslandNotificationListener : NotificationListenerService() {
     private fun trackSessions(list: List<MediaController>) {
         val active = list.associateBy { it.packageName }
         controllers.filterKeys { it !in active }.forEach { (pkg, old) ->
-            runCatching { old.unregisterCallback(callback) }
+            callbacks.remove(pkg)?.let { runCatching { old.unregisterCallback(it) } }
             controllers.remove(pkg)
             emit("dismiss", "id" to "media:$pkg")
         }
         active.forEach { (pkg, controller) ->
             if (controllers[pkg]?.sessionToken != controller.sessionToken) {
-                controllers[pkg]?.let { runCatching { it.unregisterCallback(callback) } }
+                callbacks.remove(pkg)?.let { cb -> controllers[pkg]?.let { runCatching { it.unregisterCallback(cb) } } }
                 controllers[pkg] = controller
-                controller.registerCallback(callback)
+                callbackFor(controller).also { callbacks[pkg] = it; controller.registerCallback(it) }
             }
             emitMedia(controller)
         }
@@ -120,7 +124,8 @@ class IslandNotificationListener : NotificationListenerService() {
     }
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
-        controllers.values.forEach { runCatching { it.unregisterCallback(callback) } }
+        controllers.forEach { (pkg, controller) -> callbacks[pkg]?.let { runCatching { controller.unregisterCallback(it) } } }
+        callbacks.clear()
         controllers.clear()
         runCatching { getSystemService(android.media.session.MediaSessionManager::class.java).removeOnActiveSessionsChangedListener(sessionsListener) }
         if (instance === this) instance = null

@@ -1,6 +1,9 @@
 package com.islaburbuja.android
 
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -50,6 +53,9 @@ fun IslandShape(
     onReply: (String, String) -> Unit = { _, _ -> },
     onFocusable: (Boolean) -> Unit = {},
     onGesture: ((String) -> Unit)? = null,
+    tabs: List<TabItem> = emptyList(),
+    onSelectTab: (String) -> Unit = {},
+    onStepTab: (Boolean) -> Unit = {},
     onInput: (UserInput) -> Unit = {},
 ) {
     val tokens = motionTokens(motion).spatialDefault
@@ -107,15 +113,31 @@ fun IslandShape(
             contentColor = MaterialTheme.colorScheme.onSurface,
             tonalElevation = 4.dp,
         ) {
-            if (event is IslandEvent.Media || (event is IslandEvent.Notification && event.canReply)) {
-                IslandControls(title, event, onMediaAction, onReply, onFocusable)
-            } else {
-                androidx.compose.foundation.layout.Column(
-                    Modifier.fillMaxSize().padding(horizontal = 18.dp),
-                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
-                ) {
-                    Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                    if (subtitle.isNotBlank()) Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val card = CardData(currentId(tabs, event), title, subtitle, event)
+            androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
+                if (tabs.size > 1) TabBar(tabs, onSelectTab, onStepTab)
+                androidx.compose.animation.AnimatedContent(
+                    targetState = card,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentKey = { it.id },
+                    transitionSpec = {
+                        val dir = tabDirection(tabs, initialState.id, targetState.id)
+                        (androidx.compose.animation.slideInHorizontally(spring(dampingRatio = tokens.dampingRatio, stiffness = tokens.stiffness)) { it * dir } + androidx.compose.animation.fadeIn()) togetherWith
+                            (androidx.compose.animation.slideOutHorizontally(spring(dampingRatio = tokens.dampingRatio, stiffness = tokens.stiffness)) { -it * dir } + androidx.compose.animation.fadeOut())
+                    },
+                    label = "island-tabs",
+                ) { page ->
+                    if (page.event is IslandEvent.Media || (page.event is IslandEvent.Notification && page.event.canReply)) {
+                        IslandControls(page.title, page.event, onMediaAction, onReply, onFocusable)
+                    } else {
+                        androidx.compose.foundation.layout.Column(
+                            Modifier.fillMaxSize().padding(horizontal = 18.dp),
+                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                        ) {
+                            Text(page.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                            if (page.subtitle.isNotBlank()) Text(page.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
             }
         }
@@ -238,5 +260,42 @@ private fun IslandControls(
 }
 
 /** Tamaño de la ventana: desplegada necesita más sitio que la cápsula en reposo. */
-fun islandSizeDp(width: Float, height: Float, expanded: Boolean): Pair<Float, Float> =
-    if (expanded) maxOf(width, 300f) to maxOf(height, 84f) else width to height
+fun islandSizeDp(width: Float, height: Float, expanded: Boolean, tabs: Int = 0): Pair<Float, Float> =
+    if (expanded) maxOf(width, 300f) to maxOf(height, 84f) + (if (tabs > 1) TAB_BAR_HEIGHT_DP else 0f) else width to height
+
+const val TAB_BAR_HEIGHT_DP = 34f
+
+/** Pestaña de una fuente activa (id del elemento, texto corto y símbolo). */
+data class TabItem(val id: String, val label: String, val glyph: String, val selected: Boolean)
+
+private data class CardData(val id: String, val title: String, val subtitle: String, val event: IslandEvent?)
+
+private fun currentId(tabs: List<TabItem>, event: IslandEvent?): String =
+    tabs.firstOrNull { it.selected }?.id ?: event?.let { eventGlyph(it) } ?: "island"
+
+/** 1 si se avanza hacia la derecha, -1 si se retrocede. */
+private fun tabDirection(tabs: List<TabItem>, from: String, to: String): Int {
+    val a = tabs.indexOfFirst { it.id == from }
+    val b = tabs.indexOfFirst { it.id == to }
+    return if (a >= 0 && b >= 0 && b < a) -1 else 1
+}
+
+@Composable
+private fun TabBar(tabs: List<TabItem>, onSelect: (String) -> Unit, onStep: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("\u2039", Modifier.clickable { onStep(false) }.padding(horizontal = 10.dp), style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
+            tabs.forEach { tab ->
+                Surface(
+                    modifier = Modifier.clickable { onSelect(tab.id) },
+                    shape = RoundedCornerShape(percent = 50),
+                    color = if (tab.selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = if (tab.selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                ) {
+                    Text("${tab.glyph} ${tab.label}", Modifier.padding(horizontal = 10.dp, vertical = 3.dp), maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+        Text("\u203A", Modifier.clickable { onStep(true) }.padding(horizontal = 10.dp), style = MaterialTheme.typography.titleMedium)
+    }
+}
