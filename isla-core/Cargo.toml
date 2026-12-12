@@ -13,4 +13,7 @@ material-colors = "0.5.0"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 thiserror = "2.0.21"
+tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }
 uniffi = "0.33.0"
+ureq = { version = "3.6.0", default-features = false, features = ["json", "gzip", "rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

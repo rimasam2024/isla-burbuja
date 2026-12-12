@@ -126,6 +126,34 @@
     await toolAction("launcher_add", { name: newName, target: newTarget });
     if (!toolMessage) { adding = false; newName = ""; newTarget = ""; }
   }
+  // Comidas: tarjetas con acciones y panel de conexión.
+  let comidasCard = $derived(icon === "provider" && card.provider === "comidas");
+  let comidasSetup = $derived(icon === "provider" && card.provider === "comidas_setup");
+  type ComidasSettings = { enabled: boolean; url: string; key: string; app_url: string };
+  type ComidasStatus = { settings: ComidasSettings; signed_in: boolean; email: string; message: string };
+  let cs = $state<ComidasStatus | null>(null);
+  let csForm = $state<ComidasSettings>({ enabled: false, url: "", key: "", app_url: "" });
+  let csEmail = $state("");
+  let csSecret = $state("");
+  let csMethod = $state<"password" | "code">("password");
+  let csCodeSent = $state(false);
+  let csBusy = $state(false);
+  $effect(() => { if (comidasSetup) { toolMessage = ""; csCodeSent = false; csSecret = ""; void invoke<ComidasStatus>("comidas_status").then((v) => { cs = v; csForm = { ...v.settings }; csEmail = v.email; }).catch(() => {}); } });
+  async function csRun(fn: () => Promise<ComidasStatus | void>, done = "") {
+    csBusy = true; toolMessage = "";
+    try { const v = await fn(); if (v) cs = v; toolMessage = done; } catch (error) { toolMessage = String(error); }
+    csBusy = false;
+  }
+  const csSave = () => csRun(() => invoke<ComidasStatus>("comidas_save_settings", { settings: csForm }), "Guardado");
+  const csConnect = () => csRun(async () => { const v = await invoke<ComidasStatus>("comidas_connect", { appUrl: csForm.app_url }); csForm = { ...v.settings }; return v; }, "Conectado: ahora inicia sesión");
+  const csDisconnect = () => csRun(async () => { await invoke("comidas_sign_out"); const v = await invoke<ComidasStatus>("comidas_save_settings", { settings: { enabled: false, url: "", key: "", app_url: csForm.app_url } }); csForm = { ...v.settings }; return v; });
+  const csSendCode = () => csRun(async () => { await invoke("comidas_send_code", { email: csEmail }); csCodeSent = true; }, "Código enviado al correo");
+  const csSignIn = () => csRun(async () => { const v = await invoke<ComidasStatus>("comidas_sign_in", { email: csEmail, secretValue: csSecret, method: csMethod }); csSecret = ""; return v; }, "Sesión iniciada");
+  const csSignOut = () => csRun(() => invoke<ComidasStatus>("comidas_sign_out"), "Sesión cerrada");
+  async function cardAction(event: Event, id: string) {
+    event.stopPropagation();
+    try { toolMessage = (await invoke<string>("comidas_action", { action: id })) ?? ""; } catch (error) { toolMessage = String(error); }
+  }
   let appVolumes = $state<{ name: string; volume: number }[]>([]);
   $effect(() => { if (controls) void invoke<typeof appVolumes>("get_app_volumes").then((apps) => appVolumes = apps).catch(() => {}); });
   function setAppVolume(name: string, value: number) {
@@ -266,7 +294,49 @@
             <div class="tool-row"><span class="app-name">{label}</span>
               <button class="tool-main" onclick={() => { capturing = name; toolMessage = ""; }} onkeydown={(e) => capturing === name && void captureShortcut(e, name)} onblur={() => { if (capturing === name) capturing = null; }}>{capturing === name ? "Pulsa el atajo… (Esc cancela)" : (cfg?.desktop.shortcuts[name] ?? "…")}</button></div>
           {/each}
+          <div class="tool-row"><button class="tool-main" onclick={() => invoke("open_panel", { id: "comidas_setup", title: "Comidas" })}>Comidas…</button></div>
           <div class="tool-row"><button class="tool-main" onclick={exportConfig}>Exportar configuración</button><button class="tool-main" onclick={importConfig}>Importar</button></div>
+          {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
+        </div>
+      {:else if comidasSetup}
+        <div class="content tool" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="presentation">
+          {#if !cs?.settings.url}
+            <span class="na">1 · Dirección de tu PWA de Comidas</span>
+            <input class="search" placeholder="https://mi-comidas.example" aria-label="Dirección de la PWA" bind:value={csForm.app_url} onkeydown={(e) => e.key === "Enter" && void csConnect()} />
+            <div class="tool-row"><button class="tool-main" disabled={csBusy || !csForm.app_url} onclick={csConnect}>{csBusy ? "Conectando…" : "Conectar"}</button></div>
+            <details><summary class="na">Avanzado</summary>
+              <input class="search" placeholder="URL de Supabase" aria-label="URL de Supabase" bind:value={csForm.url} />
+              <input class="search" placeholder="Clave publicable" aria-label="Clave publicable" bind:value={csForm.key} />
+              <div class="tool-row"><button class="tool-main" disabled={csBusy} onclick={() => { csForm.enabled = true; void csSave(); }}>Guardar manualmente</button></div>
+            </details>
+          {:else if !cs?.signed_in}
+            <span class="na">2 · Inicia sesión con tu cuenta de Comidas</span>
+            <input class="search" type="email" placeholder="Correo" aria-label="Correo" bind:value={csEmail} />
+            <div class="tool-row">
+              <button class="tool-main" class:on={csMethod === "password"} onclick={() => csMethod = "password"}>Contraseña</button>
+              <button class="tool-main" class:on={csMethod === "code"} onclick={() => csMethod = "code"}>Código por correo</button>
+            </div>
+            {#if csMethod === "code" && !csCodeSent}
+              <div class="tool-row"><button class="tool-main" disabled={csBusy || !csEmail} onclick={csSendCode}>Enviar código</button></div>
+            {:else}
+              <input class="search" type={csMethod === "password" ? "password" : "text"} placeholder={csMethod === "password" ? "Contraseña" : "Código del correo"} aria-label="Contraseña o código" bind:value={csSecret} onkeydown={(e) => e.key === "Enter" && void csSignIn()} />
+              <div class="tool-row"><button class="tool-main" disabled={csBusy || !csEmail || !csSecret} onclick={csSignIn}>Iniciar sesión</button></div>
+            {/if}
+            <div class="tool-row"><button class="tool-x" onclick={csDisconnect}>Cambiar de PWA</button></div>
+          {:else}
+            <span class="na">✓ Conectado como {cs.email}</span>
+            <div class="tool-row"><button class="tool-main" disabled={csBusy} onclick={csSignOut}>Cerrar sesión</button><button class="tool-x" onclick={csDisconnect}>Desconectar</button></div>
+          {/if}
+          {#if toolMessage || cs?.message}<span class="na">{toolMessage || cs?.message}</span>{/if}
+        </div>
+      {:else if comidasCard}
+        <div class="content">
+          <p class="eyebrow">COMIDAS</p><h1>{title}</h1><p class="subtitle">{subtitle}</p>
+          <div class="tool-row card-actions">
+            {#each (card.actions as { id: string; label: string }[] | undefined) ?? [] as a (a.id)}
+              <button class="tool-main" onpointerdown={(e) => e.stopPropagation()} onclick={(e) => cardAction(e, a.id)}>{a.label}</button>
+            {/each}
+          </div>
           {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
         </div>
       {:else if clipboard}
@@ -345,6 +415,8 @@
   .tool-row { display: flex; gap: 4px; align-items: center; }
   .tool-main { flex: 1; min-width: 0; text-align: left; padding: 5px 10px; border-radius: 10px; border: 0; background: color-mix(in srgb, var(--ib-color-primary) 18%, transparent); color: inherit; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
   .tool-x, .tool-add { border: 0; background: transparent; color: var(--ib-color-on-surface-variant); font-size: 12px; cursor: pointer; padding: 4px 6px; }
+  .card-actions { margin-top: 8px; flex-wrap: wrap; }
+  .tool-main.on { background: var(--ib-color-primary); color: var(--ib-color-on-primary); }
   .na { color: var(--ib-color-on-surface-variant); font-size: 13px; }
   .tabs { position: absolute; top: 6px; left: 50%; max-width: 392px; transform: translateX(-50%); display: flex; align-items: stretch; gap: 3px; padding: 3px; border-radius: 20px; background: var(--ib-color-surface-container-highest); }
   .tab { flex: 1 1 auto; min-width: 44px; max-width: 120px; height: 32px; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 12px; border: 0; border-radius: 16px; background: transparent; color: var(--ib-color-on-surface-variant); font-size: 12px; cursor: pointer; }

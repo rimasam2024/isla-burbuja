@@ -4,6 +4,15 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+### Fase 4 — Módulo Comidas (escritorio)
+- `isla-core`: cliente de Comidas (`comidas_net`): Supabase Auth con contraseña u OTP por correo (`/auth/v1/otp` + `/verify`), renovación del token, lectura por PostgREST (casa, planes, sobras) y suscripción Realtime (Phoenix v1) con reconexión. La URL del proyecto y la clave publicable son configurables. TLS con rustls/ring.
+- `isla-core`: generación de tarjetas (`comidas`): «Hoy comes…», «Saca del congelador» (la víspera), «Hoy toca compra» (el día de la compra de la casa) y «Sobras por consumir». Tests de fechas y tarjetas.
+- Alta en dos pasos: se escribe la dirección de la PWA y la isla descubre la URL de Supabase y la clave leyendo su `config.js` (`discover`, con test del análisis); después, correo y contraseña o código. Ajustes manuales en «Avanzado».
+- Escritorio: sesión guardada en el almacén seguro del sistema (Credential Manager / Llavero), sincronización al arrancar, a medianoche y en cada cambio en vivo; tarjetas con acciones «Comida hecha», «Cena hecha» (registra en `cooked_log`) y «Abrir» (abre la PWA). Panel «Comidas…» en Ajustes. Con el módulo desactivado o sin sesión no hay llamadas de red.
+- Sin verificar: flujo completo con una cuenta real (solo se probó el rechazo de credenciales y la conexión TLS), latencia < 2 s de Realtime, el código OTP (requiere que la plantilla de correo de Supabase incluya `{{ .Token }}`), macOS y Android.
+- Android: puente UniFFI (`ComidasHub`, `comidas_discover`) y pantalla «Conectar con Comidas» con el mismo alta en dos pasos; sesión cifrada con el Android Keystore; las tarjetas se refrescan por eventos (cambios en vivo y cambio de fecha), con botones de acción en la isla desplegada. Permiso `INTERNET` añadido. Compila (`assembleDebug`, con rustls/ring para arm64 y x86_64); sin probar en dispositivo. La isla de reserva (`FallbackOverlayService`) aún no muestra Comidas.
+- Decisiones: el inicio de sesión es por OTP o contraseña, por lo que no hace falta el deep link `islaburbuja://auth` (el roadmap lo planteaba como alternativa, no como requisito). «Añadir a la lista» no se implementa: la lista de la compra de la PWA se calcula a partir del plan y no tiene tabla de ítems sueltos; haría falta un cambio en la PWA.
+
 ### Fase 3 — Controles, lanzador, portapapeles y atajos
 - Escritorio (Windows): sliders de volumen general, brillo (DDC) y volumen por aplicación (`IAudioSessionManager2`); tarjeta de controles con `Ctrl+Alt+I`.
 - Escritorio: lanzador de programas y scripts con buscador y selector de archivos del sistema (los no ejecutables se abren con `cmd /C start`, arregla el error 193) y portapapeles con historial, fijados y escucha por `AddClipboardFormatListener`, sin sondeo. Las utilidades van siempre al final de las pestañas, con Ajustes la primera de ellas; todas las tarjetas miden lo mismo y las listas largas se desplazan con la rueda o una barra.

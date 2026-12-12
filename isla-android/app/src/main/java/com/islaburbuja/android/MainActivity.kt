@@ -152,6 +152,8 @@ class MainActivity : ComponentActivity() {
                     }
                     Text("Utilidades", style = MaterialTheme.typography.titleMedium)
                     Button(onClick = { UtilitiesActivity.open(this@MainActivity, UtilitiesActivity.TAB_CONTROLS) }, Modifier.fillMaxWidth()) { Text("Controles, lanzador y códigos QR") }
+                    Text("Comidas", style = MaterialTheme.typography.titleMedium)
+                    Button(onClick = { ComidasActivity.open(this@MainActivity) }, Modifier.fillMaxWidth()) { Text("Conectar con Comidas") }
                     Text("Permisos", style = MaterialTheme.typography.titleLarge)
                     Button(onClick = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }, Modifier.fillMaxWidth()) { Text("Activar servicio de accesibilidad") }
                     Button(onClick = { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }, Modifier.fillMaxWidth()) { Text("Permitir acceso a notificaciones") }

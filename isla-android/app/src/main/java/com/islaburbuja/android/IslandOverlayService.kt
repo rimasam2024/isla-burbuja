@@ -52,6 +52,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
     private var config by mutableStateOf(uniffi.isla_core.configDefault())
     private var snapshot by mutableStateOf<uniffi.isla_core.IslandSnapshot?>(null)
     private var shown = false
+    private lateinit var comidas: ComidasSync
     private val timer = Runnable { updateSnapshot(engine.tick(System.currentTimeMillis().toULong())) }
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -78,6 +79,10 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
                     else -> return
                 }
                 updateSnapshot(engine.pushEvent(event, now))
+            } else if (intent.action == ComidasStore.ACTION_CHANGED) {
+                comidas.restart()
+            } else if (intent.action == Intent.ACTION_DATE_CHANGED || intent.action == Intent.ACTION_TIMEZONE_CHANGED) {
+                comidas.requestSync()
             } else if (intent.action == IslandNotificationListener.ACTION_EVENT) {
                 val event = IslandNotificationListener.eventFromIntent(intent) ?: return
                 updateSnapshot(engine.pushEvent(event, System.currentTimeMillis().toULong()))
@@ -94,6 +99,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
         engine = IslandEngine(config.behavior)
         snapshot = engine.snapshot(System.currentTimeMillis().toULong())
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        comidas = ComidasSync(this) { event -> handler.post { updateSnapshot(engine.pushEvent(event, System.currentTimeMillis().toULong())) } }
         composeView = ComposeView(this).apply {
             setViewTreeLifecycleOwner(this@IslandOverlayService)
             setViewTreeSavedStateRegistryOwner(this@IslandOverlayService)
@@ -117,6 +123,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
                         tabs = tabItems(),
                         onSelectTab = { updateSnapshot(engine.select(it, System.currentTimeMillis().toULong())) },
                         onUtility = ::performUtility,
+                        onCardAction = comidas::action,
                         onStepTab = { next -> updateSnapshot(engine.input(if (next) UserInput.NEXT else UserInput.PREVIOUS, System.currentTimeMillis().toULong())) },
                     )
                 }
@@ -135,6 +142,9 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
             addAction(ConfigStore.ACTION_CONFIG_CHANGED)
             addAction(ACTION_DEMO)
             addAction(IslandNotificationListener.ACTION_EVENT)
+            addAction(ComidasStore.ACTION_CHANGED)
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
         }, ContextCompat.RECEIVER_NOT_EXPORTED)
         composeView.setOnApplyWindowInsetsListener { _, insets ->
             val rect = if (android.os.Build.VERSION.SDK_INT >= 28) insets.displayCutout?.boundingRects?.maxByOrNull { it.width() } else null
@@ -147,6 +157,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
         lockGuard = LockScreenGuard(this, composeView).also { it.start() }
         render()
+        comidas.restart()
     }
 
     private var lockGuard: LockScreenGuard? = null
@@ -318,6 +329,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
         connected = false
         handler.removeCallbacks(timer)
         lockGuard?.stop()
+        if (::comidas.isInitialized) comidas.stop()
         runCatching { unregisterReceiver(receiver) }
         if (::composeView.isInitialized && shown) windowManager.removeView(composeView)
         shown = false
@@ -333,6 +345,7 @@ internal fun displayTitle(event: IslandEvent) = when (event) {
     is IslandEvent.Notification -> event.title
     is IslandEvent.Progress -> event.label
     is IslandEvent.Call -> event.caller
+    is IslandEvent.Provider -> event.card.title
     else -> "Isla Burbuja"
 }
 
@@ -345,5 +358,6 @@ internal fun displaySubtitle(event: IslandEvent) = when (event) {
         uniffi.isla_core.CallState.ACTIVE -> "En llamada"
         else -> "Llamada finalizada"
     }
+    is IslandEvent.Provider -> event.card.subtitle.orEmpty()
     else -> ""
 }
