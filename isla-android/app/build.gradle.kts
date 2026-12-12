@@ -51,6 +51,8 @@ val jniLibsDir = file("src/main/jniLibs")
 // Compila isla-core para arm64-v8a y x86_64 con cargo-ndk.
 val buildIslaCoreLibs by tasks.registering(Exec::class) {
     workingDir = repoRoot
+    // Android 15+ con páginas de 16 KB exige bibliotecas nativas alineadas a 16 KB.
+    environment("RUSTFLAGS", "-C link-arg=-Wl,-z,max-page-size=16384")
     commandLine(cargoBin, "ndk", "-t", "arm64-v8a", "-t", "x86_64", "-o", jniLibsDir.absolutePath,
         "build", "-p", "isla-core", "--release")
     inputs.dir(File(repoRoot, "isla-core/src"))
@@ -99,7 +101,7 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
-    implementation("net.java.dev.jna:jna:5.12.0@aar")
+    implementation("net.java.dev.jna:jna:5.17.0@aar")
 
     androidTestImplementation(platform("androidx.compose:compose-bom:2024.10.01"))
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

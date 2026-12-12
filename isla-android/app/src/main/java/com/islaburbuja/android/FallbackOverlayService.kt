@@ -56,12 +56,14 @@ class FallbackOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwne
             } else if (intent?.action == IslandOverlayService.ACTION_DEMO) {
                 val now = System.currentTimeMillis().toULong()
                 val name = intent.getStringExtra("event")
+                // Las demos se excluyen entre sí: la llamada tiene más prioridad y taparía al resto.
+                listOf("media:demo", "demo-notification", "demo-call", "demo-progress").forEach { engine.pushEvent(IslandEvent.Dismiss(it), now) }
                 val event = when (name) {
                     "media" -> IslandEvent.Media("demo", "Música de ejemplo", "Artista", true, 35_000u, 180_000u)
                     "notification" -> IslandEvent.Notification("demo-notification", "Isla", "Aviso", "Notificación de prueba", false)
                     "call" -> IslandEvent.Call("demo-call", "Contacto de prueba", uniffi.isla_core.CallState.RINGING)
                     "progress" -> IslandEvent.Progress("demo-progress", "Descarga de ejemplo", 0.62f, false)
-                    "dismiss" -> { update(engine.input(UserInput.DISMISS, now)); return }
+                    "dismiss" -> { update(engine.snapshot(now)); return }
                     else -> return
                 }
                 update(engine.pushEvent(event, now))
@@ -84,9 +86,11 @@ class FallbackOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwne
             setContent {
                 IslandTheme(config) {
                     val p = placement()
+                    val (sizeW, sizeH) = islandSizeDp(p.widthDp, p.heightDp, snapshot?.mode == IslandMode.EXPANDED)
                     IslandShape(config.android.style, snapshot?.mode ?: IslandMode.IDLE, config.theme.motion,
-                        androidx.compose.ui.Modifier.size(p.widthDp.dp, p.heightDp.dp),
-                        snapshot?.current?.let { displayTitle(it.event) } ?: "Isla Burbuja") {
+                        androidx.compose.ui.Modifier.size(sizeW.dp, sizeH.dp),
+                        snapshot?.current?.let { displayTitle(it.event) } ?: "Isla Burbuja",
+                        snapshot?.current?.let { displaySubtitle(it.event) }.orEmpty()) {
                         update(engine.input(it, System.currentTimeMillis().toULong()))
                     }
                 }
@@ -117,10 +121,11 @@ class FallbackOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwne
     private fun place() {
         if (!::params.isInitialized) return
         val p = placement(); val density = resources.displayMetrics.density
-        params.width = (p.widthDp * density).toInt().coerceAtLeast(1)
-        params.height = (p.heightDp * density).toInt().coerceAtLeast(1)
+        val (w, h) = islandSizeDp(p.widthDp, p.heightDp, snapshot?.mode == IslandMode.EXPANDED)
+        params.width = (w * density).toInt().coerceAtLeast(1)
+        params.height = (h * density).toInt().coerceAtLeast(1)
         params.x = (centerX - resources.displayMetrics.widthPixels / 2 + p.offsetXDp * density).toInt()
-        params.y = (centerY - params.height / 2 + p.offsetYDp * density).toInt()
+        params.y = (centerY - p.heightDp * density / 2 + p.offsetYDp * density).toInt()
         runCatching { manager.updateViewLayout(view, params) }
     }
 
