@@ -82,6 +82,10 @@ class IslandNotificationListener : NotificationListenerService() {
 
     private fun runControl(app: String, action: String): Boolean {
         val controller = controllers[app] ?: return false
+        if (action.startsWith("seek:")) {
+            action.removePrefix("seek:").toLongOrNull()?.let { seek(controller, it) }
+            return true
+        }
         when (action) {
             "previous" -> previous(controller)
             "play_pause" -> playPause(controller)

@@ -7,6 +7,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -218,6 +219,47 @@ private fun Modifier.androidxComposeSize(width: Float, factor: Float) = this.the
 )
 
 
+/** Formato `m:ss` o `h:mm:ss` cuando pasa de la hora (nunca 75:30). */
+fun formatClock(ms: Long): String {
+    val total = (ms / 1000).coerceAtLeast(0)
+    val h = total / 3600
+    val m = (total % 3600) / 60
+    val sec = total % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+}
+
+/** Barra de progreso con tiempo transcurrido y total; un toque en la barra salta a esa posición. */
+@Composable
+private fun MediaProgress(event: IslandEvent.Media, onMediaAction: (String, String) -> Unit) {
+    val duration = event.durationMs.toLong()
+    val basePosition = event.positionMs.toLong()
+    val receivedAt = remember(event) { System.currentTimeMillis() }
+    var position by remember(event) { mutableStateOf(basePosition) }
+    androidx.compose.runtime.LaunchedEffect(event) {
+        position = basePosition
+        // El reloj solo corre mientras suena y la tarjeta está a la vista.
+        while (event.playing) {
+            position = (basePosition + (System.currentTimeMillis() - receivedAt)).let { if (duration > 0) it.coerceAtMost(duration) else it }
+            kotlinx.coroutines.delay(500)
+        }
+    }
+    val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(formatClock(position), style = MaterialTheme.typography.labelSmall)
+        androidx.compose.foundation.layout.Box(
+            Modifier.weight(1f).padding(horizontal = 8.dp).height(14.dp)
+                .pointerInput(duration) {
+                    detectTapGestures { offset -> if (duration > 0) onMediaAction(event.app, "seek:${(offset.x / size.width * duration).toLong()}") }
+                },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(4.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(2.dp)))
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(fraction).height(4.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)))
+        }
+        Text(if (duration > 0) formatClock(duration) else "--:--", style = MaterialTheme.typography.labelSmall)
+    }
+}
+
 /** Controles dentro de la cápsula: transporte multimedia o campo de respuesta rápida. */
 @Composable
 private fun IslandControls(
@@ -229,12 +271,15 @@ private fun IslandControls(
 ) {
     Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         when (event) {
-            is IslandEvent.Media -> {
-                Text(title, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val app = event.app
-                Text("\u23EE", Modifier.clickable { onMediaAction(app, "previous") }.padding(8.dp))
-                Text(if (event.playing) "\u23F8" else "\u25B6", Modifier.clickable { onMediaAction(app, "play_pause") }.padding(8.dp))
-                Text("\u23ED", Modifier.clickable { onMediaAction(app, "next") }.padding(8.dp))
+            is IslandEvent.Media -> androidx.compose.foundation.layout.Column(Modifier.fillMaxSize(), verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val app = event.app
+                    Text("\u23EE", Modifier.clickable { onMediaAction(app, "previous") }.padding(8.dp))
+                    Text(if (event.playing) "\u23F8" else "\u25B6", Modifier.clickable { onMediaAction(app, "play_pause") }.padding(8.dp))
+                    Text("\u23ED", Modifier.clickable { onMediaAction(app, "next") }.padding(8.dp))
+                }
+                MediaProgress(event, onMediaAction)
             }
             is IslandEvent.Notification -> {
                 var text by remember { mutableStateOf("") }
@@ -261,7 +306,7 @@ private fun IslandControls(
 
 /** Tamaño de la ventana: desplegada necesita más sitio que la cápsula en reposo. */
 fun islandSizeDp(width: Float, height: Float, expanded: Boolean, tabs: Int = 0): Pair<Float, Float> =
-    if (expanded) maxOf(width, 300f) to maxOf(height, 84f) + (if (tabs > 1) TAB_BAR_HEIGHT_DP else 0f) else width to height
+    if (expanded) maxOf(width, 300f) to maxOf(height, 100f) + (if (tabs > 1) TAB_BAR_HEIGHT_DP else 0f) else width to height
 
 const val TAB_BAR_HEIGHT_DP = 34f
 
