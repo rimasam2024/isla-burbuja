@@ -30,7 +30,7 @@ Detalle y criterios de aceptación en el [Roadmap](docs/ROADMAP.md#fase-2b--pers
 - **Vista previa en vivo** con botón «Animar» en los ajustes.
 - **Hápticos granulares** en Android y **visibilidad por aplicación** (lista de apps y reglas por proceso en escritorio).
 - **Eventos de sistema que faltan:** hotspot, VPN, auriculares, modo de sonido, No molestar, brillo adaptativo, tema oscuro, giro automático, batería baja con umbral y batería de periféricos.
-- **Editor de 4 pestañas por evento:** contenido y movimiento, icono (estilo, forma, efecto), color día/noche y 11 animaciones de entrada.
+- **Editor de 4 pestañas por evento** (*hecho el editor que guarda la configuración; falta vista previa y conectarlo a la detección*): contenido y movimiento, icono (estilo, forma, efecto), color día/noche y 11 animaciones de entrada.
 - **Linux:** capa nativa, CI y empaquetado (AppImage y `.deb`).
 - **Aún sin conectar en Android:** controles de reproducción en la interfaz, respuesta rápida (`RemoteInput`) y tests.
 

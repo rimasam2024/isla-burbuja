@@ -150,6 +150,49 @@
     change(next);
     try { look = (await invoke("set_config", { config: next })) as Look & Record<string, unknown>; toolMessage = ""; } catch (error) { toolMessage = String(error); }
   }
+  // Editor de eventos: 4 pestañas (contenido, icono, color, entrada).
+  let eventsSetup = $derived(icon === "provider" && card.provider === "events_setup");
+  type EvColor = { source: "system" | "custom"; day_argb: number; night_argb: number };
+  type Ev = {
+    kind: string; enabled: boolean; side: "left" | "right"; threshold_percent: number | null;
+    content: { variant: number; animation: string; speed_percent: number };
+    icon: { style: string; shape: string; effect: string };
+    color: EvColor; entry: string;
+  };
+  const opt = (pairs: [string, string][]) => pairs;
+  const evLabels: Record<string, string> = {
+    charge_started: "Carga iniciada", charge_stopped: "Carga detenida", battery_low: "Batería baja",
+    power_saver_on: "Ahorro de energía activado", power_saver_off: "Ahorro de energía desactivado",
+    wifi_connected: "Wi-Fi conectado", wifi_disconnected: "Wi-Fi desconectado",
+    hotspot_on: "Punto de acceso activado", hotspot_off: "Punto de acceso desactivado",
+    vpn_on: "VPN activada", vpn_off: "VPN desactivada", bluetooth_on: "Bluetooth activado", bluetooth_off: "Bluetooth desactivado",
+    headphones_connected: "Auriculares conectados", headphones_disconnected: "Auriculares desconectados",
+    location_on: "Ubicación activada", location_off: "Ubicación desactivada", device_unlocked: "Dispositivo desbloqueado",
+    sound_mode_changed: "Modo de sonido", dnd_on: "No molestar activado", dnd_off: "No molestar desactivado",
+    adaptive_brightness_on: "Brillo adaptativo activado", adaptive_brightness_off: "Brillo adaptativo desactivado",
+    dark_theme_changed: "Tema oscuro", auto_rotate_on: "Giro automático activado", auto_rotate_off: "Giro automático desactivado",
+    usb_connected: "USB conectado", usb_disconnected: "USB desconectado", peripheral_battery: "Batería de periféricos",
+    microphone_in_use: "Micrófono en uso", camera_in_use: "Cámara en uso",
+  };
+  const contentAnims = opt([["fixed", "Fijo"], ["motion", "Movimiento"], ["struck", "Percusión"]]);
+  const iconStyles = opt([["filled", "Relleno"], ["tonal", "Tonal"], ["simple", "Simple"]]);
+  const iconShapes = opt([["squircle", "Squircle"], ["rounded_square", "Cuadrado redondeado"], ["square", "Cuadrado"], ["circle", "Círculo"], ["organic", "Orgánica"], ["oval", "Óvalo"]]);
+  const iconEffects = opt([["normal", "Normal"], ["glass", "Cristal"], ["soft_glass", "Cristal suave"], ["hue", "Tono"], ["hologram", "Holograma"]]);
+  const entryAnims = opt([["none", "Ninguna"], ["sparks", "Chispas"], ["radar", "Radar"], ["ripple", "Ondas"], ["halo", "Halo"], ["pixels", "Píxeles"], ["glyph", "Glifos"], ["vice", "Vice"], ["gemini", "Géminis"], ["halftone", "Semitono"], ["outline", "Contorno"]]);
+  const evTabs = ["Contenido", "Icono", "Color", "Entrada"];
+  let evCfg = $state<(Record<string, unknown> & { events: Ev[] }) | null>(null);
+  let evKind = $state("charge_started");
+  let evTab = $state(0);
+  let ev = $derived(evCfg?.events.find((e) => e.kind === evKind) ?? null);
+  $effect(() => { if (eventsSetup) { toolMessage = ""; void invoke<Config>("get_config").then((value) => evCfg = value as unknown as typeof evCfg).catch(() => {}); } });
+  async function saveEvent(change: (value: Ev) => void) {
+    if (!evCfg) return;
+    const next = structuredClone($state.snapshot(evCfg)) as NonNullable<typeof evCfg>;
+    const target = next.events.find((e) => e.kind === evKind);
+    if (!target) return;
+    change(target);
+    try { evCfg = (await invoke("set_config", { config: next })) as typeof evCfg; toolMessage = ""; } catch (error) { toolMessage = String(error); }
+  }
   const argbToHex = (argb: number) => "#" + (argb & 0xffffff).toString(16).padStart(6, "0");
   const hexToArgb = (hex: string, previous: number) => (((previous >>> 24) || 0xff) * 0x1000000 + parseInt(hex.slice(1), 16)) >>> 0;
   type ComidasSettings = { enabled: boolean; url: string; key: string; app_url: string };
@@ -320,6 +363,7 @@
           <div class="tool-row"><span class="app-name">Posición {offset[0]}, {offset[1]}</span>
             <button class="tool-main" onclick={() => moveIsland(-4, 0)}>◀</button><button class="tool-main" onclick={() => moveIsland(4, 0)}>▶</button><button class="tool-main" onclick={() => moveIsland(0, -4)}>▲</button><button class="tool-main" onclick={() => moveIsland(0, 4)}>▼</button></div>
           <div class="tool-row"><button class="tool-main" onclick={() => invoke("open_panel", { id: "look_setup", title: "Apariencia" })}>Apariencia y animaciones…</button></div>
+          <div class="tool-row"><button class="tool-main" onclick={() => invoke("open_panel", { id: "events_setup", title: "Eventos" })}>Eventos…</button></div>
           <div class="tool-row"><button class="tool-main" onclick={() => invoke("open_panel", { id: "comidas_setup", title: "Comidas" })}>Comidas…</button></div>
           <div class="tool-row"><button class="tool-main" onclick={exportConfig}>Exportar configuración</button><button class="tool-main" onclick={importConfig}>Importar</button></div>
           {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
@@ -345,6 +389,57 @@
               <button class="tool-main" onclick={() => saveLook((v) => v.animation.duration_percent = Math.max(25, v.animation.duration_percent - 10))}>−</button>
               <button class="tool-main" onclick={() => saveLook((v) => v.animation.duration_percent = Math.min(300, v.animation.duration_percent + 10))}>+</button></div>
             <div class="tool-row"><button class="tool-main" onclick={() => saveLook((v) => v.animation.reduce = !v.animation.reduce)}>Disminuir animaciones: {look.animation.reduce ? "sí" : "no"}</button></div>
+          {/if}
+          {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
+        </div>
+      {:else if eventsSetup}
+        <div class="content tool" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="presentation">
+          {#if evCfg}
+            <div class="tool-row">
+              <select class="tool-main" aria-label="Evento" bind:value={evKind}>
+                {#each evCfg.events as e (e.kind)}<option value={e.kind}>{evLabels[e.kind] ?? e.kind}{e.enabled ? "" : " (desactivado)"}</option>{/each}
+              </select>
+              {#if ev}<button class="tool-main" onclick={() => saveEvent((v) => v.enabled = !v.enabled)}>{ev.enabled ? "Activado" : "Desactivado"}</button>{/if}
+            </div>
+            <div class="tool-row">
+              {#each evTabs as t, i}<button class="tool-main" aria-pressed={evTab === i} onclick={() => evTab = i}>{evTab === i ? "● " : ""}{t}</button>{/each}
+            </div>
+            {#if ev}
+              {#if evTab === 0}
+                <div class="tool-row"><span class="app-name">Lado</span>
+                  <button class="tool-main" onclick={() => saveEvent((v) => v.side = v.side === "left" ? "right" : "left")}>{ev.side === "left" ? "Izquierda" : "Derecha"}</button></div>
+                <div class="tool-row"><span class="app-name">Variante {ev.content.variant}</span>
+                  <button class="tool-main" onclick={() => saveEvent((v) => v.content.variant = Math.max(0, v.content.variant - 1))}>−</button>
+                  <button class="tool-main" onclick={() => saveEvent((v) => v.content.variant = Math.min(15, v.content.variant + 1))}>+</button></div>
+                <div class="tool-row"><span class="app-name">Movimiento</span>
+                  <select class="tool-main" aria-label="Movimiento" value={ev.content.animation} onchange={(e) => saveEvent((v) => v.content.animation = e.currentTarget.value)}>{#each contentAnims as [k, l]}<option value={k}>{l}</option>{/each}</select></div>
+                <div class="tool-row"><span class="app-name">Velocidad {ev.content.speed_percent}%</span>
+                  <button class="tool-main" onclick={() => saveEvent((v) => v.content.speed_percent = Math.max(25, v.content.speed_percent - 25))}>−</button>
+                  <button class="tool-main" onclick={() => saveEvent((v) => v.content.speed_percent = Math.min(300, v.content.speed_percent + 25))}>+</button></div>
+                {#if ev.kind === "battery_low"}
+                  <div class="tool-row"><span class="app-name">Aviso al {ev.threshold_percent ?? 5}%</span>
+                    <button class="tool-main" onclick={() => saveEvent((v) => v.threshold_percent = Math.max(1, (v.threshold_percent ?? 5) - 1))}>−</button>
+                    <button class="tool-main" onclick={() => saveEvent((v) => v.threshold_percent = Math.min(100, (v.threshold_percent ?? 5) + 1))}>+</button></div>
+                {/if}
+              {:else if evTab === 1}
+                <div class="tool-row"><span class="app-name">Estilo</span>
+                  <select class="tool-main" aria-label="Estilo" value={ev.icon.style} onchange={(e) => saveEvent((v) => v.icon.style = e.currentTarget.value)}>{#each iconStyles as [k, l]}<option value={k}>{l}</option>{/each}</select></div>
+                <div class="tool-row"><span class="app-name">Forma</span>
+                  <select class="tool-main" aria-label="Forma" value={ev.icon.shape} onchange={(e) => saveEvent((v) => v.icon.shape = e.currentTarget.value)}>{#each iconShapes as [k, l]}<option value={k}>{l}</option>{/each}</select></div>
+                <div class="tool-row"><span class="app-name">Efecto</span>
+                  <select class="tool-main" aria-label="Efecto" value={ev.icon.effect} onchange={(e) => saveEvent((v) => v.icon.effect = e.currentTarget.value)}>{#each iconEffects as [k, l]}<option value={k}>{l}</option>{/each}</select></div>
+              {:else if evTab === 2}
+                <div class="tool-row"><span class="app-name">Color</span>
+                  <button class="tool-main" onclick={() => saveEvent((v) => v.color.source = v.color.source === "system" ? "custom" : "system")}>{ev.color.source === "system" ? "Del tema" : "Propio"}</button>
+                  {#if ev.color.source === "custom"}
+                    <input type="color" aria-label="Color de día" value={argbToHex(ev.color.day_argb)} onchange={(e) => saveEvent((v) => v.color.day_argb = hexToArgb(e.currentTarget.value, v.color.day_argb))} />
+                    <input type="color" aria-label="Color de noche" value={argbToHex(ev.color.night_argb)} onchange={(e) => saveEvent((v) => v.color.night_argb = hexToArgb(e.currentTarget.value, v.color.night_argb))} />
+                  {/if}</div>
+              {:else}
+                <div class="tool-row"><span class="app-name">Al dispararse</span>
+                  <select class="tool-main" aria-label="Animación de entrada" value={ev.entry} onchange={(e) => saveEvent((v) => v.entry = e.currentTarget.value)}>{#each entryAnims as [k, l]}<option value={k}>{l}</option>{/each}</select></div>
+              {/if}
+            {/if}
           {/if}
           {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
         </div>
