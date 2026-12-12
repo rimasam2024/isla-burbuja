@@ -756,32 +756,89 @@ fn system_dark() -> bool {
     false
 }
 
-fn place_window(window: &WebviewWindow, config: &IslandConfig) -> tauri::Result<()> {
-    let monitors = window.available_monitors()?;
+/// Monitor donde va la isla según la configuración (el principal si no se encuentra).
+fn target_monitor(
+    window: &WebviewWindow,
+    config: &IslandConfig,
+) -> tauri::Result<Option<tauri::Monitor>> {
     let primary = window.primary_monitor()?;
-    let monitor = if config.desktop.monitor == isla_core::MonitorChoice::Named {
-        monitors
-            .iter()
-            .find(|m| {
-                m.name()
-                    .is_some_and(|name| name == &config.desktop.monitor_name)
-            })
-            .cloned()
-            .or(primary)
-    } else {
-        primary
-    };
-    let Some(monitor) = monitor else {
+    if config.desktop.monitor != isla_core::MonitorChoice::Named {
+        return Ok(primary);
+    }
+    Ok(window
+        .available_monitors()?
+        .into_iter()
+        .find(|m| {
+            m.name()
+                .is_some_and(|name| name == &config.desktop.monitor_name)
+        })
+        .or(primary))
+}
+
+/// Clave de perfil de un monitor: nombre, resolución en píxeles, orientación y escala.
+fn monitor_profile_key(monitor: &tauri::Monitor) -> isla_core::ProfileKey {
+    let size = monitor.size();
+    isla_core::ProfileKey {
+        platform: isla_core::ProfilePlatform::Desktop,
+        display_id: monitor.name().cloned().unwrap_or_default(),
+        width_px: size.width,
+        height_px: size.height,
+        orientation: isla_core::Orientation::from_size(size.width, size.height),
+        scale_percent: ((monitor.scale_factor() * 100.0).round() as u32).clamp(50, 500),
+    }
+}
+
+fn place_window(window: &WebviewWindow, config: &IslandConfig) -> tauri::Result<()> {
+    let Some(monitor) = target_monitor(window, config)? else {
         return Ok(());
     };
+    let (offset_x, offset_y) = isla_core::desktop_offsets(config, &monitor_profile_key(&monitor));
     let scale = monitor.scale_factor();
     let size = window.outer_size()?;
     let width = f64::from(size.width) / window.scale_factor()?;
     let x = f64::from(monitor.position().x) / scale
         + (f64::from(monitor.size().width) / scale - width) / 2.0
-        + config.desktop.offset_x;
-    let y = f64::from(monitor.position().y) / scale + config.desktop.offset_y;
+        + offset_x;
+    let y = f64::from(monitor.position().y) / scale + offset_y;
     window.set_position(tauri::LogicalPosition::new(x, y))
+}
+
+/// Desplazamiento (x, y) de la isla en el monitor actual, leído de su perfil.
+#[tauri::command]
+fn get_island_offset(state: tauri::State<'_, Arc<AppState>>) -> Result<(f64, f64), String> {
+    let config = state.config.lock().map_err(|e| e.to_string())?.clone();
+    let window = state
+        .app
+        .get_webview_window("island")
+        .ok_or("No hay ventana de la isla")?;
+    let monitor = target_monitor(&window, &config)
+        .map_err(|e| e.to_string())?
+        .ok_or("No hay monitor")?;
+    Ok(isla_core::desktop_offsets(
+        &config,
+        &monitor_profile_key(&monitor),
+    ))
+}
+
+/// Guarda el desplazamiento en el perfil del monitor actual y recoloca la isla.
+#[tauri::command]
+fn set_island_offset(
+    x: f64,
+    y: f64,
+    state: tauri::State<'_, Arc<AppState>>,
+) -> Result<(f64, f64), String> {
+    let mut config = state.config.lock().map_err(|e| e.to_string())?.clone();
+    let window = state
+        .app
+        .get_webview_window("island")
+        .ok_or("No hay ventana de la isla")?;
+    let monitor = target_monitor(&window, &config)
+        .map_err(|e| e.to_string())?
+        .ok_or("No hay monitor")?;
+    isla_core::set_desktop_offsets(&mut config, monitor_profile_key(&monitor), x, y)
+        .map_err(|e| e.to_string())?;
+    apply_config(config, state.inner())?;
+    Ok((x, y))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -891,6 +948,8 @@ pub fn run() {
             get_artworks,
             get_config,
             set_config,
+            get_island_offset,
+            set_island_offset,
             get_theme,
             list_monitors,
             get_levels,

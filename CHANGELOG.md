@@ -10,7 +10,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - `profile_resolve` (perfil exacto o derivado del más parecido, sin guardarlo), `profile_upsert` y `event_catalog_default`, expuestos por UniFFI. Validación de rangos, claves repetidas y límites.
 - Tests: `tests/schema.rs` (12) y ajuste de `tests/config.rs` a la versión actual.
 - Android: lee y escribe los perfiles (`Profiles.kt`). La isla y la calibración vertical y horizontal usan el perfil de la resolución y orientación actuales (el exacto o uno derivado del más parecido); los campos antiguos `android.portrait`/`landscape` quedan sin uso. Compila con `assembleDebug`.
-- Sin hacer: que el escritorio lea y escriba el esquema nuevo, y las interfaces (editor, vista previa). Sin verificar: los perfiles en un móvil real (rotación, cambio de resolución o de tamaño de pantalla) y tests de Android.
+- Escritorio: la posición de la isla sale del perfil del monitor (nombre, resolución, orientación y escala); un monitor sin perfil hereda el más parecido. Mientras no exista ningún perfil de escritorio se usan los campos antiguos `desktop.offset_x/y`. Comandos `get_island_offset` y `set_island_offset` y flechas de posición en la tarjeta de Ajustes (`desktop_offsets` y `set_desktop_offsets` en `isla-core`, con 6 tests).
+- Sin hacer: las interfaces de apariencia, animaciones y editor de eventos. Sin verificar: los perfiles del escritorio en ejecución (varios monitores, cambio de monitor) y en un móvil real (rotación, cambio de resolución o de tamaño de pantalla) y tests de Android.
 
 ### Fase 4 — Módulo Comidas (escritorio y Android)
 - `isla-core`: cliente de Comidas (`comidas_net`): Supabase Auth con contraseña u OTP por correo (`/auth/v1/otp` + `/verify`), renovación del token, lectura por PostgREST (casa, planes, sobras) y suscripción Realtime (Phoenix v1) con reconexión. La URL del proyecto y la clave publicable son configurables. TLS con rustls/ring.

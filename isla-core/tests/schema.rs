@@ -193,3 +193,48 @@ fn empty_events_list_is_completed_with_the_catalog() {
         .unwrap();
     assert!(!usb.enabled);
 }
+
+fn desktop_key(display: &str, w: u32, h: u32) -> ProfileKey {
+    ProfileKey {
+        platform: ProfilePlatform::Desktop,
+        display_id: display.into(),
+        ..key(w, h)
+    }
+}
+
+#[test]
+fn desktop_uses_legacy_offsets_until_a_profile_exists() {
+    let mut c = IslandConfig::default();
+    c.desktop.offset_x = 7.0;
+    c.desktop.offset_y = 3.0;
+    assert_eq!(
+        desktop_offsets(&c, &desktop_key("A", 1920, 1080)),
+        (7.0, 3.0)
+    );
+}
+
+#[test]
+fn desktop_offsets_are_saved_per_monitor_and_derived_for_new_ones() {
+    let mut c = IslandConfig::default();
+    let a = desktop_key("A", 1920, 1080);
+    set_desktop_offsets(&mut c, a.clone(), 12.0, 5.0).unwrap();
+    assert_eq!(desktop_offsets(&c, &a), (12.0, 5.0));
+    let b = desktop_key("B", 2560, 1440);
+    set_desktop_offsets(&mut c, b.clone(), -20.0, 0.0).unwrap();
+    assert_eq!(desktop_offsets(&c, &a), (12.0, 5.0));
+    assert_eq!(desktop_offsets(&c, &b), (-20.0, 0.0));
+    assert_eq!(c.profiles.len(), 2);
+    // Un monitor desconocido hereda el del mismo nombre/orientación más cercano.
+    let new = desktop_key("A", 1920, 1200);
+    assert_eq!(desktop_offsets(&c, &new), (12.0, 5.0));
+    assert!(c.validate().is_ok());
+}
+
+#[test]
+fn desktop_offsets_reject_invalid_values_and_keep_config() {
+    let mut c = IslandConfig::default();
+    let a = desktop_key("A", 1920, 1080);
+    assert!(set_desktop_offsets(&mut c, a.clone(), f64::NAN, 0.0).is_err());
+    assert!(set_desktop_offsets(&mut c, a, 5000.0, 0.0).is_err());
+    assert!(c.profiles.is_empty());
+}

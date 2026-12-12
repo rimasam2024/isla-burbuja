@@ -764,3 +764,39 @@ pub(crate) fn validate_events(events: &[EventConfig]) -> Result<(), CoreError> {
     }
     Ok(())
 }
+
+// ───────────────────────── Escritorio: desplazamiento por perfil ─────────────────────────
+
+/// Desplazamiento (x, y) de la isla en píxeles lógicos para la pantalla `key`.
+/// Mientras no exista ningún perfil de escritorio se usan los campos antiguos
+/// `desktop.offset_x` y `desktop.offset_y`.
+pub fn desktop_offsets(config: &crate::config::IslandConfig, key: &ProfileKey) -> (f64, f64) {
+    if !config
+        .profiles
+        .iter()
+        .any(|p| p.key.platform == ProfilePlatform::Desktop)
+    {
+        return (config.desktop.offset_x, config.desktop.offset_y);
+    }
+    let placement = profile_resolve(config.profiles.clone(), key.clone()).placement;
+    (
+        f64::from(placement.offset_x_dp),
+        f64::from(placement.offset_y_dp),
+    )
+}
+
+/// Guarda el desplazamiento en el perfil de `key` (lo crea si no existe) sin
+/// tocar el resto de la configuración si el valor no es válido.
+pub fn set_desktop_offsets(
+    config: &mut crate::config::IslandConfig,
+    key: ProfileKey,
+    x: f64,
+    y: f64,
+) -> Result<(), CoreError> {
+    let mut profile = profile_resolve(config.profiles.clone(), key);
+    profile.placement.offset_x_dp = x as f32;
+    profile.placement.offset_y_dp = y as f32;
+    validate_placement("desktop.offset", &profile.placement)?;
+    config.profiles = profile_upsert(config.profiles.clone(), profile)?;
+    Ok(())
+}

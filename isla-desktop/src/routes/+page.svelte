@@ -95,6 +95,11 @@
     capturing = null;
     try { cfg = await invoke<Config>("set_config", { config: next }); toolMessage = "Atajo guardado"; } catch (error) { toolMessage = String(error); }
   }
+  let offset = $state<[number, number]>([0, 0]);
+  $effect(() => { if (settings) void invoke<[number, number]>("get_island_offset").then((value) => offset = value).catch(() => {}); });
+  async function moveIsland(dx: number, dy: number) {
+    try { offset = await invoke<[number, number]>("set_island_offset", { x: offset[0] + dx, y: offset[1] + dy }); toolMessage = "Posición guardada para este monitor"; } catch (error) { toolMessage = String(error); }
+  }
   async function exportConfig() {
     try { toolMessage = (await invoke<boolean>("export_config")) ? "Configuración exportada" : ""; } catch (error) { toolMessage = String(error); }
   }
@@ -294,6 +299,8 @@
             <div class="tool-row"><span class="app-name">{label}</span>
               <button class="tool-main" onclick={() => { capturing = name; toolMessage = ""; }} onkeydown={(e) => capturing === name && void captureShortcut(e, name)} onblur={() => { if (capturing === name) capturing = null; }}>{capturing === name ? "Pulsa el atajo… (Esc cancela)" : (cfg?.desktop.shortcuts[name] ?? "…")}</button></div>
           {/each}
+          <div class="tool-row"><span class="app-name">Posición {offset[0]}, {offset[1]}</span>
+            <button class="tool-main" onclick={() => moveIsland(-4, 0)}>◀</button><button class="tool-main" onclick={() => moveIsland(4, 0)}>▶</button><button class="tool-main" onclick={() => moveIsland(0, -4)}>▲</button><button class="tool-main" onclick={() => moveIsland(0, 4)}>▼</button></div>
           <div class="tool-row"><button class="tool-main" onclick={() => invoke("open_panel", { id: "comidas_setup", title: "Comidas" })}>Comidas…</button></div>
           <div class="tool-row"><button class="tool-main" onclick={exportConfig}>Exportar configuración</button><button class="tool-main" onclick={importConfig}>Importar</button></div>
           {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
