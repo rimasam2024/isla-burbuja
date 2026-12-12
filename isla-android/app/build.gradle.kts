@@ -79,6 +79,9 @@ val buildIslaCore by tasks.registering(Exec::class) {
     val lib = File(repoRoot, "target/debug/$hostLibName")
     commandLine(cargoBin, "run", "-q", "-p", "uniffi-bindgen", "--", "generate", "--library", lib.absolutePath,
         "--language", "kotlin", "--out-dir", generatedBindings.get().asFile.absolutePath)
+    // Regenerar los bindings cuando cambie la API de isla-core.
+    inputs.dir(File(repoRoot, "isla-core/src"))
+    inputs.file(File(repoRoot, "isla-core/Cargo.toml"))
     outputs.dir(generatedBindings)
 }
 
@@ -88,6 +91,10 @@ tasks.named("preBuild") {
 
 dependencies {
     implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("androidx.savedstate:savedstate-ktx:1.2.1")
+    implementation("androidx.core:core-ktx:1.15.0")
     implementation(platform("androidx.compose:compose-bom:2024.10.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")

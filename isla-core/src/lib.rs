@@ -2,9 +2,15 @@
 
 uniffi::setup_scaffolding!();
 
+pub mod config;
+pub mod engine;
 pub mod protocol;
+pub mod theme;
 
+pub use config::*;
+pub use engine::*;
 pub use protocol::*;
+pub use theme::*;
 
 /// Versión del protocolo que entiende este núcleo.
 #[uniffi::export]

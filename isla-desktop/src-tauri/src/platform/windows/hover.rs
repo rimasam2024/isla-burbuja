@@ -1,8 +1,9 @@
+use crate::{AppState, arm_timer, emit_snapshot, now_ms};
 use std::{
     sync::{Mutex, OnceLock},
     thread,
 };
-use tauri::{AppHandle, Emitter, WebviewWindow};
+use tauri::{AppHandle, Manager, WebviewWindow};
 use windows::Win32::{
     Foundation::{LPARAM, LRESULT, WPARAM},
     UI::WindowsAndMessaging::{
@@ -43,11 +44,21 @@ unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) 
             let emitter = app.clone();
             let _ = app.run_on_main_thread(move || {
                 let _ = window.set_ignore_cursor_events(!inside);
-                let _ = emitter.emit_to(
-                    "island",
-                    "island://hover",
-                    serde_json::json!({"inside": inside}),
-                );
+                if let Some(state) = emitter.try_state::<std::sync::Arc<AppState>>() {
+                    let input = if inside {
+                        isla_core::UserInput::HoverEnter
+                    } else {
+                        isla_core::UserInput::HoverLeave
+                    };
+                    if let Ok(snapshot) = state
+                        .engine
+                        .lock()
+                        .map(|mut engine| engine.input(input, now_ms()))
+                    {
+                        emit_snapshot(&emitter, &snapshot);
+                        arm_timer(state.inner(), &snapshot);
+                    }
+                }
             });
         }
     }
@@ -59,6 +70,34 @@ fn contains(rect: (i32, i32, i32, i32), x: i32, y: i32) -> bool {
 }
 
 pub fn start(app: AppHandle, window: WebviewWindow) {
+    update_rect(&window);
+    let app_for_hook = app.clone();
+    let window_for_hook = window.clone();
+    let _ = STATE.set(Mutex::new(None));
+    if let Some(state) = STATE.get()
+        && let Ok(mut state) = state.lock()
+    {
+        *state = Some(HoverState {
+            app: app_for_hook,
+            window: window_for_hook,
+            pill: (0, 0, 0, 0),
+            expanded: (0, 0, 0, 0),
+            inside: false,
+        });
+    }
+    thread::spawn(|| unsafe {
+        let hook =
+            SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), None, 0).expect("install mouse hook");
+        let mut message = windows::Win32::UI::WindowsAndMessaging::MSG::default();
+        while GetMessageW(&mut message, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+        let _ = windows::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(hook);
+    });
+}
+
+pub fn update_rect(window: &WebviewWindow) {
     let Ok(position) = window.outer_position() else {
         return;
     };
@@ -75,21 +114,11 @@ pub fn start(app: AppHandle, window: WebviewWindow) {
     let pill_left = left + (width - pill_width) / 2;
     let pill = (pill_left, top, pill_left + pill_width, top + pill_height);
     let expanded = (left, top, left + width, top + height);
-    let _ = STATE.set(Mutex::new(Some(HoverState {
-        app,
-        window,
-        pill,
-        expanded,
-        inside: false,
-    })));
-    thread::spawn(|| unsafe {
-        let hook =
-            SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), None, 0).expect("install mouse hook");
-        let mut message = windows::Win32::UI::WindowsAndMessaging::MSG::default();
-        while GetMessageW(&mut message, None, 0, 0).as_bool() {
-            let _ = TranslateMessage(&message);
-            DispatchMessageW(&message);
-        }
-        let _ = windows::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(hook);
-    });
+    if let Some(state) = STATE.get()
+        && let Ok(mut guard) = state.lock()
+        && let Some(current) = guard.as_mut()
+    {
+        current.pill = pill;
+        current.expanded = expanded;
+    }
 }
