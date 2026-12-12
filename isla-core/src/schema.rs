@@ -9,7 +9,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::config::{ColorSource, Placement};
-use crate::protocol::CoreError;
+use crate::protocol::{CoreError, SystemKind};
 
 /// Máximo de perfiles guardados (evita archivos importados desmesurados).
 pub const MAX_PROFILES: usize = 64;
@@ -557,6 +557,57 @@ pub fn complete_events(events: &mut Vec<EventConfig>) {
             events.push(EventConfig::new(kind));
         }
     }
+}
+
+/// Evento del catálogo que corresponde a un cambio del sistema. `None` si el
+/// cambio no es un evento configurable (p. ej. el micrófono dejando de usarse).
+pub fn event_kind_for(kind: SystemKind, on: bool) -> Option<EventKind> {
+    let pick = |a: EventKind, b: EventKind| Some(if on { a } else { b });
+    match kind {
+        SystemKind::Charging => pick(EventKind::ChargeStarted, EventKind::ChargeStopped),
+        SystemKind::Battery => Some(EventKind::BatteryLow),
+        SystemKind::Wifi => pick(EventKind::WifiConnected, EventKind::WifiDisconnected),
+        SystemKind::Bluetooth => pick(EventKind::BluetoothOn, EventKind::BluetoothOff),
+        SystemKind::Location => pick(EventKind::LocationOn, EventKind::LocationOff),
+        SystemKind::PowerSaver => pick(EventKind::PowerSaverOn, EventKind::PowerSaverOff),
+        SystemKind::Usb => pick(EventKind::UsbConnected, EventKind::UsbDisconnected),
+        SystemKind::Unlock => on.then_some(EventKind::DeviceUnlocked),
+        SystemKind::Microphone => on.then_some(EventKind::MicrophoneInUse),
+        SystemKind::Camera => on.then_some(EventKind::CameraInUse),
+    }
+}
+
+/// Configuración del evento que dispara un cambio del sistema, si existe.
+pub fn system_event_config(
+    events: &[EventConfig],
+    kind: SystemKind,
+    on: bool,
+) -> Option<&EventConfig> {
+    let k = event_kind_for(kind, on)?;
+    events.iter().find(|e| e.kind == k)
+}
+
+/// ¿Debe mostrarse este cambio del sistema? `false` si el evento está
+/// desactivado o, para la batería, si el nivel supera el umbral de aviso.
+/// Lo que no es un evento configurable, o no tiene configuración, se muestra.
+pub fn system_event_allowed(
+    events: &[EventConfig],
+    kind: SystemKind,
+    on: bool,
+    value: Option<f32>,
+) -> bool {
+    let Some(cfg) = system_event_config(events, kind, on) else {
+        return true;
+    };
+    if !cfg.enabled {
+        return false;
+    }
+    if cfg.kind == EventKind::BatteryLow {
+        if let (Some(level), Some(threshold)) = (value, cfg.threshold_percent) {
+            return level <= threshold as f32;
+        }
+    }
+    true
 }
 
 #[uniffi::export(name = "event_catalog_default")]

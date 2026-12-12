@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::BehaviorConfig;
 use crate::protocol::{CallState, IslandEvent, Priority, SystemKind};
+use crate::schema::{system_event_allowed, EventConfig};
 
 /// Modo visual de la isla, de menor a mayor tamaño.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Enum)]
@@ -106,6 +107,8 @@ pub struct Engine {
     /// Tarjeta elegida a mano con las flechas; se suelta si llega contenido nuevo.
     pinned_id: Option<String>,
     mode_since_ms: u64,
+    /// Eventos configurados; vacío = sin filtro (todo se muestra).
+    events: Vec<EventConfig>,
 }
 
 impl Engine {
@@ -117,7 +120,14 @@ impl Engine {
             current_id: None,
             pinned_id: None,
             mode_since_ms: 0,
+            events: Vec::new(),
         }
+    }
+
+    /// Fija los eventos configurados; se aplican a los eventos que lleguen a partir de ahora.
+    pub fn set_events(&mut self, events: Vec<EventConfig>, now_ms: u64) -> IslandSnapshot {
+        self.events = events;
+        self.snapshot(now_ms)
     }
 
     pub fn set_behavior(&mut self, behavior: BehaviorConfig, now_ms: u64) -> IslandSnapshot {
@@ -401,12 +411,18 @@ impl Engine {
                 }
                 (key, id.clone(), Slot::Call, Priority::Critical, None)
             }
-            IslandEvent::System { kind, on, .. } => {
+            IslandEvent::System {
+                kind, on, value, ..
+            } => {
                 let name = serde_json::to_value(kind)
                     .ok()
                     .and_then(|v| v.as_str().map(str::to_owned))
                     .unwrap_or_default();
                 let key = format!("system:{name}");
+                if !system_event_allowed(&self.events, *kind, *on, *value) {
+                    self.remove_where(|item| item.id == key);
+                    return;
+                }
                 // Micrófono y cámara siguen en uso hasta que se liberan: su pestaña
                 // no caduca y desaparece cuando dejan de usarse.
                 let sticky = matches!(kind, SystemKind::Microphone | SystemKind::Camera);
@@ -525,6 +541,10 @@ impl IslandEngine {
 
     pub fn set_behavior(&self, behavior: BehaviorConfig, now_ms: u64) -> IslandSnapshot {
         self.with(|e| e.set_behavior(behavior, now_ms))
+    }
+
+    pub fn set_events(&self, events: Vec<EventConfig>, now_ms: u64) -> IslandSnapshot {
+        self.with(|e| e.set_events(events, now_ms))
     }
 }
 

@@ -58,6 +58,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == ConfigStore.ACTION_CONFIG_CHANGED) {
                 config = ConfigStore.load(this@IslandOverlayService)
+                engine.setEvents(config.events, System.currentTimeMillis().toULong())
                 updateSnapshot(engine.setBehavior(config.behavior, System.currentTimeMillis().toULong()))
                 render()
                 placeWindow()
@@ -96,7 +97,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
         savedStateController.performRestore(null)
         lifecycleRegistry.currentState = Lifecycle.State.CREATED
         config = ConfigStore.load(this)
-        engine = IslandEngine(config.behavior)
+        engine = IslandEngine(config.behavior).also { it.setEvents(config.events, System.currentTimeMillis().toULong()) }
         snapshot = engine.snapshot(System.currentTimeMillis().toULong())
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         comidas = ComidasSync(this) { event -> handler.post { updateSnapshot(engine.pushEvent(event, System.currentTimeMillis().toULong())) } }

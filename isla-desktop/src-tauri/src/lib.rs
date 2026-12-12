@@ -569,11 +569,11 @@ fn apply_config(config: IslandConfig, state: &Arc<AppState>) -> Result<IslandCon
     }
     fs::write(&state.config_path, json).map_err(|e| e.to_string())?;
     *state.config.lock().map_err(|e| e.to_string())? = validated.clone();
-    let snapshot = state
-        .engine
-        .lock()
-        .map_err(|e| e.to_string())?
-        .set_behavior(validated.behavior.clone(), now_ms());
+    let snapshot = {
+        let mut engine = state.engine.lock().map_err(|e| e.to_string())?;
+        engine.set_events(validated.events.clone(), now_ms());
+        engine.set_behavior(validated.behavior.clone(), now_ms())
+    };
     publish(state, snapshot);
     if let Some(window) = state.app.get_webview_window("island") {
         let _ = place_window(&window, &validated);
@@ -891,7 +891,11 @@ pub fn run() {
                 .and_then(|json| config_from_json(json).ok())
                 .unwrap_or_else(config_default);
             let state = Arc::new(AppState {
-                engine: Mutex::new(Engine::new(config.behavior.clone())),
+                engine: Mutex::new({
+                    let mut engine = Engine::new(config.behavior.clone());
+                    engine.set_events(config.events.clone(), now_ms());
+                    engine
+                }),
                 config: Mutex::new(config.clone()),
                 config_path,
                 app: app.handle().clone(),

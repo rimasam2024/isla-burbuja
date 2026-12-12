@@ -51,6 +51,7 @@ class FallbackOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwne
         override fun onReceive(context: android.content.Context?, intent: Intent?) {
             if (intent?.action == ConfigStore.ACTION_CONFIG_CHANGED) {
                 config = ConfigStore.load(this@FallbackOverlayService)
+                engine.setEvents(config.events, System.currentTimeMillis().toULong())
                 update(engine.setBehavior(config.behavior, System.currentTimeMillis().toULong()))
                 place()
             } else if (intent?.action == IslandOverlayService.ACTION_DEMO) {
@@ -79,7 +80,7 @@ class FallbackOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwne
         savedController.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         config = ConfigStore.load(this)
-        engine = IslandEngine(config.behavior)
+        engine = IslandEngine(config.behavior).also { it.setEvents(config.events, System.currentTimeMillis().toULong()) }
         snapshot = engine.snapshot(System.currentTimeMillis().toULong())
         manager = getSystemService(WINDOW_SERVICE) as WindowManager
         view = ComposeView(this).apply {

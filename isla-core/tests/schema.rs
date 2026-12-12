@@ -238,3 +238,73 @@ fn desktop_offsets_reject_invalid_values_and_keep_config() {
     assert!(set_desktop_offsets(&mut c, a, 5000.0, 0.0).is_err());
     assert!(c.profiles.is_empty());
 }
+
+mod system_events {
+    use isla_core::*;
+
+    fn sys(kind: SystemKind, on: bool, value: Option<f32>) -> IslandEvent {
+        IslandEvent::System {
+            kind,
+            on,
+            value,
+            label: None,
+        }
+    }
+
+    #[test]
+    fn disabled_event_is_not_shown() {
+        let mut events = event_catalog_default();
+        events
+            .iter_mut()
+            .find(|e| e.kind == EventKind::WifiConnected)
+            .unwrap()
+            .enabled = false;
+        assert!(!system_event_allowed(&events, SystemKind::Wifi, true, None));
+        assert!(system_event_allowed(&events, SystemKind::Wifi, false, None));
+    }
+
+    #[test]
+    fn battery_uses_threshold() {
+        let events = event_catalog_default(); // umbral 5 %
+        assert!(system_event_allowed(
+            &events,
+            SystemKind::Battery,
+            true,
+            Some(5.0)
+        ));
+        assert!(!system_event_allowed(
+            &events,
+            SystemKind::Battery,
+            true,
+            Some(40.0)
+        ));
+    }
+
+    #[test]
+    fn unconfigurable_changes_pass() {
+        let events = event_catalog_default();
+        assert!(system_event_allowed(
+            &events,
+            SystemKind::Microphone,
+            false,
+            None
+        ));
+        assert!(system_event_allowed(&[], SystemKind::Wifi, true, None));
+    }
+
+    #[test]
+    fn engine_drops_disabled_and_removes_card() {
+        let mut engine = Engine::new(BehaviorConfig::default());
+        engine.push_event(sys(SystemKind::Wifi, true, None), 0);
+        assert_eq!(engine.items().len(), 1);
+        let mut events = event_catalog_default();
+        events
+            .iter_mut()
+            .find(|e| e.kind == EventKind::WifiConnected)
+            .unwrap()
+            .enabled = false;
+        engine.set_events(events, 1);
+        engine.push_event(sys(SystemKind::Wifi, true, None), 2);
+        assert!(engine.items().is_empty());
+    }
+}
