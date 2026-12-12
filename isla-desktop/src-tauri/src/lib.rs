@@ -64,7 +64,14 @@ fn emit_snapshot(app: &tauri::AppHandle, snapshot: &IslandSnapshot) {
 }
 
 fn arm_timer(state: &Arc<AppState>, snapshot: &IslandSnapshot) {
-    state.timer.schedule(snapshot.next_deadline_ms);
+    // Se relee el plazo del motor: si dos operaciones terminan fuera de orden,
+    // una instantánea vieja no debe pisar el plazo más reciente.
+    let deadline = state
+        .engine
+        .lock()
+        .map(|engine| engine.snapshot(now_ms()).next_deadline_ms)
+        .unwrap_or(snapshot.next_deadline_ms);
+    state.timer.schedule(deadline);
 }
 
 fn start_timer(state: &Arc<AppState>) {

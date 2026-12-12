@@ -4,6 +4,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+### Fase 1 — Core, temas M3 Expressive y render base
+- `isla-core`: motor de la isla (scheduler por categorías, máquina de estados reposo → mini → compacta → expandida, sin sondeos), config JSON versionada con migraciones y tokens de tema (roles de color M3 con `material-colors`, resortes M3 y exportación a CSS).
+- Escritorio: elección de monitor y escalado por DPI, tema en caliente con el color de acento de Windows, temporizador de un solo hilo y render de los cuatro modos.
+- Android: superposición con `AccessibilityService` (respaldo `TYPE_APPLICATION_OVERLAY`), estilos cápsula, mini-cápsula, Circles y Arcs, Material You y calibración por orientación con vista previa.
+- Gradle regenera los bindings de UniFFI cuando cambia `isla-core`.
+- Sin verificar: animaciones a 60/120 fps, comportamiento en un móvil real, hover y cambio de monitor en ejecución, y macOS (color de acento pendiente).
+
 ### Fase 0 — Cimientos
 - `isla-core`: protocolo v1 de eventos (`IslandEvent`, `Card`) con tests de serialización y exposición por UniFFI.
 - Escritorio (Tauri 2 + Svelte 5): ventana isla transparente, siempre encima y en click-through; en Windows se expande al pasar el ratón (hook `WH_MOUSE_LL`).
