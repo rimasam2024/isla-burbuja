@@ -5,6 +5,7 @@
   "windows": ["island"],
   "permissions": [
     "core:default",
-    "opener:default"
+    "opener:default",
+    "global-shortcut:default"
   ]
 }

@@ -263,6 +263,64 @@ fn media_control(
     }
 }
 
+/// Niveles actuales de los sliders (0.0..=1.0); `None` si el SO no los expone.
+#[derive(Serialize)]
+struct Levels {
+    volume: Option<f32>,
+    brightness: Option<f32>,
+}
+
+#[tauri::command]
+fn get_levels() -> Levels {
+    #[cfg(windows)]
+    return Levels {
+        volume: platform::windows::volume::get(),
+        brightness: platform::windows::brightness::get(),
+    };
+    #[cfg(not(windows))]
+    Levels {
+        volume: None,
+        brightness: None,
+    }
+}
+
+/// Ajusta un slider (`volume` o `brightness`) con un valor entre 0 y 1.
+#[tauri::command]
+fn set_level(kind: String, value: f32) -> Result<(), String> {
+    #[cfg(windows)]
+    return match kind.as_str() {
+        "volume" => platform::windows::volume::set(value),
+        "brightness" => platform::windows::brightness::set(value),
+        _ => Err("Control desconocido".into()),
+    };
+    #[cfg(not(windows))]
+    {
+        let _ = (kind, value);
+        Err("Controles no disponibles en esta plataforma todavía".into())
+    }
+}
+
+/// Muestra la tarjeta de controles (volumen y brillo) en la isla.
+pub(crate) fn show_controls(app: &tauri::AppHandle) {
+    use isla_core::{Card, Priority};
+    ingest(
+        app,
+        IslandEvent::Provider {
+            card: Card {
+                id: "controls".into(),
+                provider: "controls".into(),
+                priority: Priority::High,
+                title: "Controles".into(),
+                subtitle: None,
+                icon: None,
+                progress: None,
+                actions: vec![],
+                expires_at_ms: None,
+            },
+        },
+    );
+}
+
 #[tauri::command]
 fn get_config(state: tauri::State<'_, Arc<AppState>>) -> Result<IslandConfig, String> {
     state
@@ -459,6 +517,17 @@ fn place_window(window: &WebviewWindow, config: &IslandConfig) -> tauri::Result<
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_shortcuts(["ctrl+alt+i"])
+                .expect("atajo no válido")
+                .with_handler(|app, _shortcut, event| {
+                    if event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed {
+                        show_controls(app);
+                    }
+                })
+                .build(),
+        )
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
             let config_path = config_dir.join("config.json");
@@ -504,7 +573,9 @@ pub fn run() {
             get_config,
             set_config,
             get_theme,
-            list_monitors
+            list_monitors,
+            get_levels,
+            set_level
         ])
         .build(tauri::generate_context!())
         .expect("error al iniciar la aplicación")

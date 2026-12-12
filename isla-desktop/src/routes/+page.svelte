@@ -58,6 +58,16 @@
     if (app && artworks[app] === undefined && !asked.has(app)) { asked.add(app); loadArtworks(); }
   });
 
+  // Tarjeta de controles: sliders de volumen y brillo (valores 0..1; null = el SO no lo expone).
+  let controls = $derived(icon === "provider" && card.provider === "controls");
+  let levels = $state<{ volume: number | null; brightness: number | null }>({ volume: null, brightness: null });
+  $effect(() => { if (controls) void invoke<typeof levels>("get_levels").then((value) => levels = value); });
+  const controlRows = [["volume", "🔊", "Volumen"], ["brightness", "☀", "Brillo"]] as const;
+  function setLevel(kind: "volume" | "brightness", value: number) {
+    levels[kind] = value;
+    void invoke("set_level", { kind, value }).catch(() => {});
+  }
+
   function clock(ms: number) {
     const total = Math.floor(ms / 1000);
     return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
@@ -149,6 +159,15 @@
             <span class="time">{duration > 0 ? clock(duration) : "--:--"}</span>
           </div>
         </div>
+      {:else if controls}
+        <div class="content sliders" onclick={(e) => e.stopPropagation()} onkeydown={() => {}} role="presentation">
+          {#each controlRows as [kind, glyph, label]}
+            <label class="slider-row"><span aria-hidden="true">{glyph}</span>
+              {#if levels[kind] === null}<span class="na">{label} no disponible</span>
+              {:else}<input type="range" min="0" max="1" step="0.01" aria-label={label} value={levels[kind]} oninput={(e) => setLevel(kind, e.currentTarget.valueAsNumber)} /><span class="pct">{Math.round((levels[kind] ?? 0) * 100)}</span>{/if}
+            </label>
+          {/each}
+        </div>
       {:else}
       <div class="icon large">{icon === "call" ? "☎" : icon === "notification" ? "●" : "↗"}</div>
       <div class="content"><p class="eyebrow">{icon === "call" ? "LLAMADA" : icon === "notification" ? "NOTIFICACIÓN" : icon === "system" ? "SISTEMA" : icon === "provider" ? String(card.provider ?? "PROVEEDOR").toLocaleUpperCase("es") : "EN CURSO"}</p><h1>{title}</h1><p class="subtitle">{subtitle}</p>
@@ -204,6 +223,11 @@
   .transport button:hover { background: var(--ib-color-surface-container-highest); }
   .transport .main { background: var(--ib-color-primary); color: var(--ib-color-on-primary); }
   .time { min-width: 40px; text-align: center; color: var(--ib-color-on-surface-variant); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .sliders { gap: 14px; }
+  .slider-row { display: flex; align-items: center; gap: 12px; font-size: 16px; }
+  .slider-row input { flex: 1; min-width: 0; accent-color: var(--ib-color-primary); cursor: pointer; }
+  .pct { min-width: 30px; text-align: right; color: var(--ib-color-on-surface-variant); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .na { color: var(--ib-color-on-surface-variant); font-size: 13px; }
   .tabs { position: absolute; top: 6px; left: 50%; max-width: 392px; transform: translateX(-50%); display: flex; align-items: stretch; gap: 3px; padding: 3px; border-radius: 20px; background: var(--ib-color-surface-container-highest); }
   .tab { flex: 1 1 auto; min-width: 44px; max-width: 120px; height: 32px; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 12px; border: 0; border-radius: 16px; background: transparent; color: var(--ib-color-on-surface-variant); font-size: 12px; cursor: pointer; }
   .tab:hover { color: var(--ib-color-on-surface); background: color-mix(in srgb, var(--ib-color-primary) 14%, transparent); }
