@@ -36,7 +36,7 @@ static PUBLISHED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// Último estado enviado por aplicación: (app, clave, posición, instante).
 static LAST_SENT: Mutex<Vec<(String, String, u64, std::time::Instant)>> = Mutex::new(Vec::new());
 /// Clave de la última carátula enviada por aplicación.
-static LAST_ART: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+static LAST_ART: Mutex<Vec<(String, String, Option<u64>)>> = Mutex::new(Vec::new());
 
 #[derive(serde::Serialize, Clone)]
 struct Artwork {
@@ -252,7 +252,7 @@ fn publish_session(app: &tauri::AppHandle, session: &Session, with_artwork: bool
                 if expected.abs_diff(position_ms) < 1_500 {
                     // La carátula puede llegar después del título: se reintenta.
                     if with_artwork {
-                        sync_artwork(app, &props, &app_name, &title, artist.as_deref());
+                        sync_artwork(app, session, &props, &app_name, &title, artist.as_deref(), false);
                     }
                     return Some(app_name);
                 }
@@ -274,42 +274,90 @@ fn publish_session(app: &tauri::AppHandle, session: &Session, with_artwork: bool
         },
     );
     if with_artwork {
-        sync_artwork(app, &props, &app_name, &title, artist.as_deref());
+        sync_artwork(app, session, &props, &app_name, &title, artist.as_deref(), false);
     }
     Some(app_name)
 }
 
-/// Envía la carátula si cambió el tema o si aún no se había podido leer.
+fn hash_art(art: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    art.hash(&mut h);
+    h.finish()
+}
+
+/// Envía la carátula si cambió. Los navegadores publican el título antes que
+/// la imagen (y a veces dejan la del vídeo anterior), así que al cambiar de
+/// tema se vuelve a comprobar una vez pasado un instante.
 fn sync_artwork(
     app: &tauri::AppHandle,
+    session: &Session,
     props: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties,
     app_name: &str,
     title: &str,
     artist: Option<&str>,
+    force: bool,
 ) {
     let key = format!("{title}\u{1f}{}", artist.unwrap_or_default());
-    let known = LAST_ART
+    let previous = LAST_ART
         .lock()
-        .is_ok_and(|v| v.iter().any(|(a, k)| a == app_name && *k == key));
-    if known {
+        .ok()
+        .and_then(|v| v.iter().find(|(a, _, _)| a == app_name).cloned());
+    let same_track = previous.as_ref().is_some_and(|(_, k, _)| *k == key);
+    let has_art = previous.as_ref().is_some_and(|(_, _, h)| h.is_some());
+    if same_track && has_art && !force {
         return;
     }
     let art = props.Thumbnail().ok().and_then(|t| read_artwork(&t));
-    // Sin imagen todavía: se limpia la anterior pero no se recuerda la clave,
-    // así el siguiente evento de SMTC vuelve a intentarlo.
+    let hash = art.as_deref().map(hash_art);
     if let Ok(mut v) = LAST_ART.lock() {
-        v.retain(|(a, _)| a != app_name);
-        if art.is_some() {
-            v.push((app_name.to_owned(), key));
-        }
+        v.retain(|(a, _, _)| a != app_name);
+        v.push((app_name.to_owned(), key, hash));
     }
-    let _ = app.emit(
-        "island://artwork",
-        Artwork {
-            app: app_name.to_owned(),
-            art,
-        },
-    );
+    let unchanged = previous.as_ref().is_some_and(|(_, _, h)| *h == hash) && same_track;
+    if !unchanged && !(previous.as_ref().is_some_and(|(_, _, h)| *h == hash)) {
+        let _ = app.emit(
+            "island://artwork",
+            Artwork {
+                app: app_name.to_owned(),
+                art,
+            },
+        );
+    } else if !same_track && hash.is_none() {
+        let _ = app.emit(
+            "island://artwork",
+            Artwork {
+                app: app_name.to_owned(),
+                art: None,
+            },
+        );
+    }
+    if !same_track && !force {
+        let (app, session, name) = (app.clone(), session.clone(), app_name.to_owned());
+        let expect = format!("{title}\u{1f}{}", artist.unwrap_or_default());
+        std::thread::spawn(move || {
+            let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
+            for wait_ms in [900u64, 2_500] {
+                std::thread::sleep(std::time::Duration::from_millis(wait_ms));
+                let Ok(props) = session
+                    .TryGetMediaPropertiesAsync()
+                    .and_then(|op| op.join())
+                else {
+                    return;
+                };
+                let t = props.Title().map(|s| s.to_string_lossy()).unwrap_or_default();
+                let a = props
+                    .Artist()
+                    .map(|s| s.to_string_lossy())
+                    .ok()
+                    .filter(|s| !s.is_empty());
+                if format!("{t}\u{1f}{}", a.clone().unwrap_or_default()) != expect {
+                    return;
+                }
+                sync_artwork(&app, &session, &props, &name, &t, a.as_deref(), true);
+            }
+        });
+    }
 }
 
 fn elapsed_since_ms(updated_filetime: i64) -> u64 {

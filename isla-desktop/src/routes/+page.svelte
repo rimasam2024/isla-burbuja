@@ -2,9 +2,11 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
+  import { fly } from "svelte/transition";
+  import { cubicOut } from "svelte/easing";
 
   type Tab = { id: string; slot: string; label: string; selected: boolean };
-  type Snapshot = { mode: "idle" | "mini" | "compact" | "expanded"; tabs: Tab[]; current: { updated_ms: number; event: Record<string, unknown> } | null; queued: number };
+  type Snapshot = { mode: "idle" | "mini" | "compact" | "expanded"; tabs: Tab[]; current: { id: string; updated_ms: number; event: Record<string, unknown> } | null; queued: number };
   let snapshot = $state<Snapshot>({ mode: "idle", tabs: [], current: null, queued: 0 });
   let themeStyle: HTMLStyleElement;
   let icon = $derived(String(snapshot.current?.event.type ?? "media"));
@@ -77,12 +79,17 @@
     return () => { disposed = true; stops.forEach((stop) => stop()); themeStyle.remove(); };
   });
 
+  let dir = $state(1);
   function selectTab(event: Event, id: string) {
     event.stopPropagation();
+    const from = snapshot.tabs.findIndex((t) => t.selected);
+    const to = snapshot.tabs.findIndex((t) => t.id === id);
+    dir = to >= from ? 1 : -1;
     void invoke<Snapshot>("island_select", { id }).then((value) => snapshot = value);
   }
   function step(event: Event, input: "next" | "previous") {
     event.stopPropagation();
+    dir = input === "next" ? 1 : -1;
     void invoke<Snapshot>("island_input", { input }).then((value) => snapshot = value);
   }
   function tabIcon(tab: Tab) {
@@ -111,6 +118,8 @@
   {/if}
   {#if snapshot.current && snapshot.mode === "expanded"}
     <section class="card" class:media={media !== null}>
+      {#key snapshot.current.id}
+      <div class="body" in:fly={{ x: dir * 44, duration: 260, easing: cubicOut }}>
       {#if media}
         <div class="art">{#if artwork}<img src={artwork} alt="" />{:else}♫{/if}</div>
         <div class="content">
@@ -133,16 +142,18 @@
         {#if icon === "progress" || card.progress !== undefined}<div class="progress"><span style={`transform: scaleX(${Math.max(0, Math.min(1, Number(card.progress ?? progress)))})`}></span></div>{/if}
       </div>
       {/if}
+      </div>
+      {/key}
       {#if snapshot.tabs.length > 1}
         <div class="tabs" role="tablist" aria-label="Fuentes activas">
-          <button type="button" class="arrow" aria-label="Fuente anterior" onclick={(e) => step(e, "previous")}>‹</button>
           {#each snapshot.tabs as tab (tab.id)}
             <button type="button" role="tab" class="tab" class:on={tab.selected} aria-selected={tab.selected} onclick={(e) => selectTab(e, tab.id)}>
               <span aria-hidden="true">{tabIcon(tab)}</span><span class="tab-label">{tab.label}</span>
             </button>
           {/each}
-          <button type="button" class="arrow" aria-label="Fuente siguiente" onclick={(e) => step(e, "next")}>›</button>
         </div>
+        <button type="button" class="arrow prev" aria-label="Fuente anterior" onclick={(e) => step(e, "previous")}>‹</button>
+        <button type="button" class="arrow next" aria-label="Fuente siguiente" onclick={(e) => step(e, "next")}>›</button>
       {/if}
     </section>
   {/if}
@@ -155,7 +166,7 @@
   .island { position: relative; width: 420px; height: 200px; margin: 0 auto; display: flex; justify-content: center; align-items: flex-start; contain: layout paint; }
   .capsule { position: absolute; z-index: 2; top: 0; width: 180px; height: 36px; border-radius: 0 0 20px 20px; background: var(--ib-color-surface-container-highest); transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
   .capsule span { display: block; width: 32px; height: 4px; margin: 8px auto; border-radius: 10px; background: var(--ib-color-primary); }
-  .card { position: absolute; top: 0; left: 10px; width: 400px; height: 180px; display: flex; align-items: center; gap: 18px; padding: 52px 24px 16px; background: var(--ib-color-surface-container); border: 1px solid var(--ib-color-outline-variant); border-radius: 0 0 28px 28px; box-shadow: 0 16px 38px color-mix(in srgb, var(--ib-color-shadow) 30%, transparent); opacity: 0; transform: translateY(-12px) scale(.96); transform-origin: top center; transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
+  .card { position: absolute; top: 0; left: 10px; width: 400px; height: 180px; display: flex; align-items: center; gap: 18px; padding: 52px 44px 16px; background: var(--ib-color-surface-container); border: 1px solid var(--ib-color-outline-variant); border-radius: 0 0 28px 28px; box-shadow: 0 16px 38px color-mix(in srgb, var(--ib-color-shadow) 30%, transparent); opacity: 0; transform: translateY(-12px) scale(.96); transform-origin: top center; transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
   .expanded .card { opacity: 1; transform: translateY(0) scale(1); }
   .expanded .capsule { opacity: 0; transform: translateY(-8px); }
   .compact .capsule, .mini .capsule { opacity: 0; transform: translateY(-8px); }
@@ -184,7 +195,9 @@
   .tab { flex: 1 1 auto; min-width: 44px; max-width: 120px; height: 32px; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 12px; border: 0; border-radius: 16px; background: transparent; color: var(--ib-color-on-surface-variant); font-size: 12px; cursor: pointer; }
   .tab:hover { color: var(--ib-color-on-surface); background: color-mix(in srgb, var(--ib-color-primary) 14%, transparent); }
   .tab.on { background: var(--ib-color-primary); color: var(--ib-color-on-primary); }
-  .arrow { flex: 0 0 auto; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 16px; background: transparent; color: var(--ib-color-on-surface); font-size: 20px; line-height: 1; cursor: pointer; }
+  .arrow { position: absolute; top: 96px; width: 30px; height: 56px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 15px; background: color-mix(in srgb, var(--ib-color-surface-container-highest) 80%, transparent); color: var(--ib-color-on-surface); font-size: 22px; line-height: 1; cursor: pointer; }
+  .arrow.prev { left: 6px; } .arrow.next { right: 6px; }
+  .body { flex: 1; min-width: 0; display: flex; align-items: center; gap: 18px; }
   .arrow:hover { background: color-mix(in srgb, var(--ib-color-primary) 22%, transparent); }
   .tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; } }
