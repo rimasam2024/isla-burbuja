@@ -104,8 +104,8 @@
       if (value) { cfg = value; toolMessage = "Configuración importada"; }
     } catch (error) { toolMessage = String(error); }
   }
-  let tall = $derived((launcher || clipboard || settings) && snapshot.mode === "expanded");
-  $effect(() => { void invoke("set_panel_tall", { height: tall ? (settings ? 480 : 380) : 200 }).catch(() => {}); });
+  let tall = $derived((controls || launcher || clipboard || settings) && snapshot.mode === "expanded");
+  $effect(() => { void invoke("set_panel_tall", { height: tall ? 380 : 200 }).catch(() => {}); });
   async function browseTarget() {
     const path = await invoke<string | null>("pick_launch_file").catch(() => null);
     if (path) {
@@ -209,7 +209,7 @@
 
 <svelte:head><title>Isla Burbuja</title></svelte:head>
 
-<div class="island" class:tall class:settings class:expanded={snapshot.mode === "expanded"} class:compact={snapshot.mode === "compact"} class:mini={snapshot.mode === "mini"} onmouseenter={() => send("hover_enter")} onmouseleave={() => send("hover_leave")} onclick={tapIsland} onkeydown={(event) => event.key === "Enter" && tapIsland()} tabindex="0" role="button" aria-label="Isla Burbuja" aria-live="polite">
+<div class="island" class:tall class:expanded={snapshot.mode === "expanded"} class:compact={snapshot.mode === "compact"} class:mini={snapshot.mode === "mini"} onmouseenter={() => send("hover_enter")} onmouseleave={() => send("hover_leave")} onclick={tapIsland} onkeydown={(event) => event.key === "Enter" && tapIsland()} tabindex="0" role="button" aria-label="Isla Burbuja" aria-live="polite">
   <div class="capsule" aria-hidden="true"><span></span></div>
   {#if snapshot.mode === "mini"}<div class="indicator" aria-label="Hay contenido activo"></div>{/if}
   {#if snapshot.current && snapshot.mode === "compact"}
@@ -305,7 +305,7 @@
 
 <style>
   :global(*) { box-sizing: border-box; }
-  :global(html, body) { width: 420px; height: 480px; margin: 0; overflow: hidden; background: transparent !important; color: var(--ib-color-on-surface); font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
+  :global(html, body) { width: 420px; height: 380px; margin: 0; overflow: hidden; background: transparent !important; color: var(--ib-color-on-surface); font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
   :global(body) { user-select: none; }
   .island { position: relative; width: 420px; height: 200px; margin: 0 auto; display: flex; justify-content: center; align-items: flex-start; contain: layout paint; }
   .capsule { pointer-events: none; position: absolute; z-index: 2; top: 0; width: 180px; height: 36px; border-radius: 0 0 20px 20px; background: var(--ib-color-surface-container-highest); transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
@@ -313,8 +313,6 @@
   .card { position: absolute; top: 0; left: 10px; width: 400px; height: 180px; display: flex; align-items: center; gap: 18px; padding: 52px 44px 16px; background: var(--ib-color-surface-container); border: 1px solid var(--ib-color-outline-variant); border-radius: 0 0 28px 28px; box-shadow: 0 16px 38px color-mix(in srgb, var(--ib-color-shadow) 30%, transparent); opacity: 0; transform: translateY(-12px) scale(.96); transform-origin: top center; transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
   .island.tall { height: 380px; }
   .island.tall .card { height: 360px; align-items: flex-start; }
-  .island.tall.settings { height: 480px; }
-  .island.tall.settings .card { height: 460px; }
   .expanded .card { opacity: 1; transform: translateY(0) scale(1); }
   .expanded .capsule { opacity: 0; transform: translateY(-8px); }
   .compact .capsule, .mini .capsule { opacity: 0; transform: translateY(-8px); }

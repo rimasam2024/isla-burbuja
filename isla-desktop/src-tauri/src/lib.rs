@@ -391,7 +391,7 @@ async fn pick_launch_file(app: tauri::AppHandle) -> Option<String> {
 /// Alarga la ventana para las tarjetas con listas (lanzador y portapapeles).
 #[tauri::command]
 fn set_panel_tall(height: f64, window: tauri::WebviewWindow) -> Result<(), String> {
-    let height = height.clamp(200.0, 480.0);
+    let height = height.clamp(200.0, 380.0);
     window
         .set_size(tauri::LogicalSize::new(420.0, height))
         .map_err(|e| e.to_string())?;
