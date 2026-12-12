@@ -127,6 +127,7 @@ fn timer_worker(timer: Arc<TimerControl>, state: Weak<AppState>) {
 
 /// Punto único por el que las fuentes nativas (multimedia, sistema, descargas…)
 /// entregan eventos al motor. Es seguro llamarlo desde cualquier hilo.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn ingest(app: &tauri::AppHandle, event: IslandEvent) {
     let Some(state) = app.try_state::<Arc<AppState>>() else {
         return;
@@ -248,7 +249,11 @@ fn get_artworks() -> std::collections::HashMap<String, Option<String>> {
 
 /// Controles de transporte multimedia (`play_pause`, `next`, `previous`, `seek`).
 #[tauri::command]
-fn media_control(action: String, position_ms: Option<u64>, app: Option<String>) -> Result<(), String> {
+fn media_control(
+    action: String,
+    position_ms: Option<u64>,
+    app: Option<String>,
+) -> Result<(), String> {
     #[cfg(windows)]
     return platform::windows::media::control(&action, position_ms, app.as_deref());
     #[cfg(not(windows))]

@@ -295,7 +295,13 @@ fn cada_fuente_tiene_su_pestana_y_se_puede_elegir() {
     let s = e.snapshot(10);
     assert_eq!(s.tabs.len(), 2);
     assert!(s.tabs.iter().any(|t| t.label == "Micro"));
-    let mic = s.tabs.iter().find(|t| t.label == "Micro").unwrap().id.clone();
+    let mic = s
+        .tabs
+        .iter()
+        .find(|t| t.label == "Micro")
+        .unwrap()
+        .id
+        .clone();
     let s = e.select(&mic, 20);
     assert_eq!(s.current.unwrap().id, mic);
     // El micrófono no caduca mientras siga en uso.

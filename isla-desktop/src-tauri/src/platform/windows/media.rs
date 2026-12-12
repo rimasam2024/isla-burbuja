@@ -220,12 +220,22 @@ fn refresh(app: &tauri::AppHandle, with_artwork: bool) {
 }
 
 /// Emite el evento `Media` de una sesión y, si cambió, su carátula.
-fn publish_session(app: &tauri::AppHandle, session: &Session, with_artwork: bool) -> Option<String> {
-    let props = match session.TryGetMediaPropertiesAsync().and_then(|op| op.join()) {
+fn publish_session(
+    app: &tauri::AppHandle,
+    session: &Session,
+    with_artwork: bool,
+) -> Option<String> {
+    let props = match session
+        .TryGetMediaPropertiesAsync()
+        .and_then(|op| op.join())
+    {
         Ok(p) => p,
         Err(_) => return None,
     };
-    let title = props.Title().map(|s| s.to_string_lossy()).unwrap_or_default();
+    let title = props
+        .Title()
+        .map(|s| s.to_string_lossy())
+        .unwrap_or_default();
     let artist = props
         .Artist()
         .map(|s| s.to_string_lossy())
@@ -262,14 +272,24 @@ fn publish_session(app: &tauri::AppHandle, session: &Session, with_artwork: bool
         if let Some(entry) = last.iter_mut().find(|e| e.0 == app_name) {
             if entry.1 == key {
                 let expected = if playing {
-                    entry.2.saturating_add(now.duration_since(entry.3).as_millis() as u64)
+                    entry
+                        .2
+                        .saturating_add(now.duration_since(entry.3).as_millis() as u64)
                 } else {
                     entry.2
                 };
                 if expected.abs_diff(position_ms) < 1_500 {
                     // La carátula puede llegar después del título: se reintenta.
                     if with_artwork {
-                        sync_artwork(app, session, &props, &app_name, &title, artist.as_deref(), false);
+                        sync_artwork(
+                            app,
+                            session,
+                            &props,
+                            &app_name,
+                            &title,
+                            artist.as_deref(),
+                            false,
+                        );
                     }
                     return Some(app_name);
                 }
@@ -291,7 +311,15 @@ fn publish_session(app: &tauri::AppHandle, session: &Session, with_artwork: bool
         },
     );
     if with_artwork {
-        sync_artwork(app, session, &props, &app_name, &title, artist.as_deref(), false);
+        sync_artwork(
+            app,
+            session,
+            &props,
+            &app_name,
+            &title,
+            artist.as_deref(),
+            false,
+        );
     }
     Some(app_name)
 }
@@ -365,7 +393,10 @@ fn sync_artwork(
                 else {
                     return;
                 };
-                let t = props.Title().map(|s| s.to_string_lossy()).unwrap_or_default();
+                let t = props
+                    .Title()
+                    .map(|s| s.to_string_lossy())
+                    .unwrap_or_default();
                 let a = props
                     .Artist()
                     .map(|s| s.to_string_lossy())
@@ -439,7 +470,9 @@ pub(crate) fn pretty_app(id: &str) -> String {
         !t.is_empty()
             && t.len() <= 24
             && t.chars().any(|c| c.is_alphabetic())
-            && !t.chars().all(|c| c.is_ascii_hexdigit() || c.is_ascii_digit())
+            && !t
+                .chars()
+                .all(|c| c.is_ascii_hexdigit() || c.is_ascii_digit())
     };
     let tail = id.strip_suffix(".exe").unwrap_or(id);
     tail.split(['!', '.', '_'])
@@ -486,6 +519,9 @@ mod tests {
         );
         assert_eq!(pretty_app(""), "Multimedia");
         assert_eq!(pretty_app("OperaSoftware.OperaStable.4A7F90"), "Opera");
-        assert_eq!(pretty_app("Microsoft.ZuneVideo_8wekyb3d8bbwe!Microsoft.ZuneVideo"), "ZuneVideo");
+        assert_eq!(
+            pretty_app("Microsoft.ZuneVideo_8wekyb3d8bbwe!Microsoft.ZuneVideo"),
+            "ZuneVideo"
+        );
     }
 }
