@@ -127,6 +127,7 @@ class MainActivity : ComponentActivity() {
                     CalibrationControl("Desplazamiento Y", landscape.offsetYDp, -50f..120f) { setLandscape(landscape.copy(offsetYDp = it)) }
                     CalibrationControl("Ancho", landscape.widthDp, 40f..300f) { setLandscape(landscape.copy(widthDp = it)) }
                     CalibrationControl("Alto", landscape.heightDp, 16f..100f) { setLandscape(landscape.copy(heightDp = it)) }
+                    LookSettings(config) { config = it }
                     Text("Gestos", style = MaterialTheme.typography.titleMedium)
                     val gestures = config.android.gestures
                     fun cycle(current: String) = GESTURE_ACTIONS[(GESTURE_ACTIONS.indexOfFirst { it.first == current } + 1).mod(GESTURE_ACTIONS.size)].first

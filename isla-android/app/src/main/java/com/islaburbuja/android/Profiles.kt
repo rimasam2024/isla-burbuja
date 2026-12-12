@@ -42,6 +42,10 @@ object Profiles {
     fun placement(config: IslandConfig, orientation: Orientation): Placement =
         profileResolve(config.profiles, key(orientation)).placement
 
+    /** Apariencia del perfil de la orientación actual o, si no la tiene, la global. */
+    fun appearance(context: Context, config: IslandConfig): uniffi.isla_core.AppearanceConfig =
+        profileResolve(config.profiles, key(orientationOf(context))).appearance ?: config.appearance
+
     fun current(context: Context, config: IslandConfig): Placement = placement(config, orientationOf(context))
 
     /** Guarda `placement` en el perfil de esa orientación; si no es válido, deja la configuración como estaba. */

@@ -26,10 +26,8 @@ Isla dinámica propia para **Android, Windows, macOS y Linux** (iOS en la Fase 8
 ## Pendiente de implementar (Fase 2b)
 
 Detalle y criterios de aceptación en el [Roadmap](docs/ROADMAP.md#fase-2b--personalización-total-y-catálogo-completo-de-eventos).
-- **Esquema JSON versionado** de perfiles, apariencia, animaciones y eventos, con migraciones (primer entregable).
-- **Perfiles** por resolución y orientación (Android) y por monitor (escritorio).
-- **Apariencia:** color y transparencia de día y de noche, contorno, sombra, degradado, glow y efecto al tocar.
-- **Animaciones:** estilos «fruta» y «robot», rebote (Ninguno a Máx.), duración y «Disminuir animaciones», con vista previa.
+- *Hecho:* esquema JSON versionado, perfiles por pantalla, apariencia (día/noche, borde, sombra, glow, degradado, efecto al tocar) y animaciones (fruta/robot, rebote, duración, «Disminuir animaciones»), en Android y escritorio.
+- **Vista previa en vivo** con botón «Animar» en los ajustes.
 - **Hápticos granulares** en Android y **visibilidad por aplicación** (lista de apps y reglas por proceso en escritorio).
 - **Eventos de sistema que faltan:** hotspot, VPN, auriculares, modo de sonido, No molestar, brillo adaptativo, tema oscuro, giro automático, batería baja con umbral y batería de periféricos.
 - **Editor de 4 pestañas por evento:** contenido y movimiento, icono (estilo, forma, efecto), color día/noche y 11 animaciones de entrada.
@@ -90,7 +88,7 @@ Comprobaciones que ejecuta la CI: `cargo fmt`, `cargo clippy -- -D warnings`, `c
 | 2 | Multimedia, notificaciones y eventos | Hecha en Windows y Android; macOS sin verificar |
 | 3 | Controles, gestos, atajos y utilidades | Hecha; macOS sin compilar en un Mac |
 | 4 | Módulo Comidas | Hecha en escritorio y Android (compila); sin probar con cuenta real ni en móvil |
-| 2b | Personalización total, catálogo completo de eventos y Linux | Pendiente |
+| 2b | Personalización total, catálogo completo de eventos y Linux | En curso: esquema, perfiles, apariencia y animaciones hechos (sin probar en dispositivo) |
 | 5 | — | Descartada |
 | 6 | Sincronización Android ↔ PC | Pendiente |
 | 7 | Optimización y distribución | Pendiente |

@@ -38,8 +38,13 @@ import uniffi.isla_core.AndroidStyle
 import uniffi.isla_core.IslandEvent
 import uniffi.isla_core.IslandMode
 import uniffi.isla_core.MotionStyle
+import uniffi.isla_core.TouchEffect
 import uniffi.isla_core.UserInput
+import uniffi.isla_core.animatedMotion
 import uniffi.isla_core.motionTokens
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 
 @Composable
 fun IslandShape(
@@ -61,7 +66,15 @@ fun IslandShape(
     onUtility: (String) -> Unit = {},
     onInput: (UserInput) -> Unit = {},
 ) {
-    val tokens = motionTokens(motion).spatialDefault
+    val look = LocalIslandLook.current
+    val tokens = (if (look != null) animatedMotion(motion, look.animation) else motionTokens(motion)).spatialDefault
+    var pressed by remember { mutableStateOf(false) }
+    val touch = look?.appearance?.touchEffect
+    val pulse by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed && touch == TouchEffect.PULSE) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = tokens.dampingRatio, stiffness = tokens.stiffness),
+        label = "island-pulse",
+    )
     val expanded by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (mode == IslandMode.EXPANDED) 1f else if (mode == IslandMode.IDLE) 0.25f else 0.62f,
         animationSpec = spring(dampingRatio = tokens.dampingRatio, stiffness = tokens.stiffness),
@@ -70,6 +83,7 @@ fun IslandShape(
     val gestures = Modifier
         .pointerInput(onInput, onGesture) {
             detectTapGestures(
+                onPress = { pressed = true; tryAwaitRelease(); pressed = false },
                 onTap = { onGesture?.invoke("tap") ?: onInput(UserInput.TAP) },
                 onDoubleTap = onGesture?.let { gesture -> { _: androidx.compose.ui.geometry.Offset -> gesture("double_tap") } },
                 onLongPress = { onGesture?.invoke("long_press") ?: onInput(UserInput.LONG_PRESS) },
@@ -101,7 +115,10 @@ fun IslandShape(
                 distance = 0f
             }, onDragCancel = { distance = 0f })
         }
+    val veil = pressed && touch == TouchEffect.RIPPLE
     val shapeModifier = modifier.then(gestures)
+        .graphicsLayer { scaleX = pulse; scaleY = pulse }
+        .drawWithContent { drawContent(); if (veil) drawRect(Color.White.copy(alpha = 0.14f)) }
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
     val glyph = eventGlyph(event)
@@ -109,15 +126,16 @@ fun IslandShape(
 
     if (mode == IslandMode.EXPANDED) {
         // Desplegada, todos los estilos muestran la misma tarjeta; cambia solo la forma en reposo.
+        val expandedShape = RoundedCornerShape(28.dp)
         Surface(
-            modifier = shapeModifier,
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surface,
+            modifier = shapeModifier.islandDecor(look, expandedShape, primary, pressed),
+            shape = expandedShape,
+            color = look?.appearance?.background?.resolve(look.dark, MaterialTheme.colorScheme.surface) ?: MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface,
             tonalElevation = 4.dp,
         ) {
             val card = CardData(currentId(tabs, event), title, subtitle, event)
-            androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
+            androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().cutoutGradient(look)) {
                 if (tabs.size > 1) TabBar(tabs, onSelectTab, onStepTab)
                 androidx.compose.animation.AnimatedContent(
                     targetState = card,
@@ -161,13 +179,15 @@ fun IslandShape(
     when (style) {
         // Cápsula: píldora del ancho calibrado; en modo compacto enseña el título.
         AndroidStyle.CAPSULE -> androidx.compose.foundation.layout.Box(shapeModifier, contentAlignment = Alignment.Center) {
+            val pill = RoundedCornerShape(percent = 50)
             Surface(
-                modifier = Modifier.fillMaxWidth(if (active) 1f else 0.7f).fillMaxHeight(if (active) 1f else 0.8f),
-                shape = RoundedCornerShape(percent = 50),
-                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth(if (active) 1f else 0.7f).fillMaxHeight(if (active) 1f else 0.8f).islandDecor(look, pill, primary, pressed),
+                shape = pill,
+                color = look?.appearance?.background?.resolve(look.dark, MaterialTheme.colorScheme.surface) ?: MaterialTheme.colorScheme.surface,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 tonalElevation = 4.dp,
             ) {
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().cutoutGradient(look))
                 if (active) Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(glyph, Modifier.padding(end = 8.dp))
                     Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)

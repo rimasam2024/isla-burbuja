@@ -6,7 +6,7 @@ mod platform;
 
 use isla_core::{
     CallState, Engine, IslandConfig, IslandEvent, IslandSnapshot, UserInput, color_roles,
-    config_default, config_from_json, config_to_json, css_theme, motion_tokens,
+    config_default, config_from_json, config_to_json, css_theme,
 };
 use serde::Serialize;
 use std::{
@@ -651,7 +651,8 @@ fn list_monitors(window: WebviewWindow) -> Result<Vec<MonitorInfo>, String> {
         .collect())
 }
 
-fn emit_theme(app: &tauri::AppHandle, config: &IslandConfig) {
+/// Hoja CSS completa: colores, resortes con la animación aplicada y apariencia.
+fn theme_css(app: &tauri::AppHandle, config: &IslandConfig) -> String {
     let theme = &config.theme;
     let dark = match theme.mode {
         isla_core::ThemeMode::Dark => true,
@@ -663,30 +664,37 @@ fn emit_theme(app: &tauri::AppHandle, config: &IslandConfig) {
     } else {
         system_accent().unwrap_or(theme.custom_seed_argb)
     };
+    let appearance = app
+        .get_webview_window("island")
+        .and_then(|window| {
+            target_monitor(&window, config)
+                .ok()
+                .flatten()
+                .map(|monitor| {
+                    isla_core::effective_appearance(config, &monitor_profile_key(&monitor))
+                })
+        })
+        .unwrap_or_else(|| config.appearance.clone());
     let roles = color_roles(seed, dark, theme.variant, theme.contrast);
-    let css = css_theme(roles, motion_tokens(theme.motion), dark);
-    let _ = app.emit("island://theme", css);
+    let motion = isla_core::animated_motion(theme.motion, config.animation.clone());
+    let mut css = css_theme(roles, motion, dark);
+    css.push('\n');
+    css.push_str(&isla_core::css_look(
+        appearance,
+        config.animation.clone(),
+        dark,
+    ));
+    css
+}
+
+fn emit_theme(app: &tauri::AppHandle, config: &IslandConfig) {
+    let _ = app.emit("island://theme", theme_css(app, config));
 }
 
 #[tauri::command]
 fn get_theme(state: tauri::State<'_, Arc<AppState>>) -> Result<String, String> {
-    let config = state.config.lock().map_err(|e| e.to_string())?;
-    let theme = &config.theme;
-    let dark = match theme.mode {
-        isla_core::ThemeMode::Dark => true,
-        isla_core::ThemeMode::Light => false,
-        isla_core::ThemeMode::System => system_dark(),
-    };
-    let seed = if theme.color_source == isla_core::ColorSource::Custom {
-        theme.custom_seed_argb
-    } else {
-        system_accent().unwrap_or(theme.custom_seed_argb)
-    };
-    Ok(css_theme(
-        color_roles(seed, dark, theme.variant, theme.contrast),
-        motion_tokens(theme.motion),
-        dark,
-    ))
+    let config = state.config.lock().map_err(|e| e.to_string())?.clone();
+    Ok(theme_css(&state.app, &config))
 }
 
 #[cfg(windows)]

@@ -109,8 +109,13 @@ impl DayNightColor {
 }
 
 impl Default for DayNightColor {
+    /// Sigue al tema del sistema; los ARGB (negro) solo valen si se pasa a `Custom`.
     fn default() -> Self {
-        Self::custom(0xFF00_0000, 0xFF00_0000)
+        Self {
+            source: ColorSource::System,
+            day_argb: 0xFF00_0000,
+            night_argb: 0xFF00_0000,
+        }
     }
 }
 
@@ -799,4 +804,15 @@ pub fn set_desktop_offsets(
     validate_placement("desktop.offset", &profile.placement)?;
     config.profiles = profile_upsert(config.profiles.clone(), profile)?;
     Ok(())
+}
+
+/// Apariencia que se aplica en la pantalla `key`: la del perfil si la tiene
+/// y, si no, la global.
+pub fn effective_appearance(
+    config: &crate::config::IslandConfig,
+    key: &ProfileKey,
+) -> AppearanceConfig {
+    profile_resolve(config.profiles.clone(), key.clone())
+        .appearance
+        .unwrap_or_else(|| config.appearance.clone())
 }

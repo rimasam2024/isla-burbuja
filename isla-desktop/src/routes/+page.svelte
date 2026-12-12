@@ -134,6 +134,24 @@
   // Comidas: tarjetas con acciones y panel de conexión.
   let comidasCard = $derived(icon === "provider" && card.provider === "comidas");
   let comidasSetup = $derived(icon === "provider" && card.provider === "comidas_setup");
+  let lookSetup = $derived(icon === "provider" && card.provider === "look_setup");
+  type DayNight = { source: "system" | "custom"; day_argb: number; night_argb: number };
+  type Look = {
+    appearance: { background: DayNight; border: { enabled: boolean }; shadow: { enabled: boolean }; glow: { enabled: boolean } };
+    animation: { expansion: "fruit" | "robot"; bounce: "none" | "normal" | "high" | "max"; duration_percent: number; reduce: boolean };
+  };
+  const bounceLevels = ["none", "normal", "high", "max"] as const;
+  const bounceLabels = { none: "Ninguno", normal: "Normal", high: "Alto", max: "Máx." };
+  let look = $state<(Look & Record<string, unknown>) | null>(null);
+  $effect(() => { if (lookSetup) { toolMessage = ""; void invoke<Config>("get_config").then((value) => look = value as unknown as Look & Record<string, unknown>).catch(() => {}); } });
+  async function saveLook(change: (value: Look) => void) {
+    if (!look) return;
+    const next = structuredClone($state.snapshot(look)) as Look & Record<string, unknown>;
+    change(next);
+    try { look = (await invoke("set_config", { config: next })) as Look & Record<string, unknown>; toolMessage = ""; } catch (error) { toolMessage = String(error); }
+  }
+  const argbToHex = (argb: number) => "#" + (argb & 0xffffff).toString(16).padStart(6, "0");
+  const hexToArgb = (hex: string, previous: number) => (((previous >>> 24) || 0xff) * 0x1000000 + parseInt(hex.slice(1), 16)) >>> 0;
   type ComidasSettings = { enabled: boolean; url: string; key: string; app_url: string };
   type ComidasStatus = { settings: ComidasSettings; signed_in: boolean; email: string; message: string };
   let cs = $state<ComidasStatus | null>(null);
@@ -301,8 +319,33 @@
           {/each}
           <div class="tool-row"><span class="app-name">Posición {offset[0]}, {offset[1]}</span>
             <button class="tool-main" onclick={() => moveIsland(-4, 0)}>◀</button><button class="tool-main" onclick={() => moveIsland(4, 0)}>▶</button><button class="tool-main" onclick={() => moveIsland(0, -4)}>▲</button><button class="tool-main" onclick={() => moveIsland(0, 4)}>▼</button></div>
+          <div class="tool-row"><button class="tool-main" onclick={() => invoke("open_panel", { id: "look_setup", title: "Apariencia" })}>Apariencia y animaciones…</button></div>
           <div class="tool-row"><button class="tool-main" onclick={() => invoke("open_panel", { id: "comidas_setup", title: "Comidas" })}>Comidas…</button></div>
           <div class="tool-row"><button class="tool-main" onclick={exportConfig}>Exportar configuración</button><button class="tool-main" onclick={importConfig}>Importar</button></div>
+          {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
+        </div>
+      {:else if lookSetup}
+        <div class="content tool" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="presentation">
+          {#if look}
+            <div class="tool-row"><span class="app-name">Fondo</span>
+              <button class="tool-main" onclick={() => saveLook((v) => v.appearance.background.source = v.appearance.background.source === "system" ? "custom" : "system")}>{look.appearance.background.source === "system" ? "Del tema" : "Propio"}</button>
+              {#if look.appearance.background.source === "custom"}
+                <input type="color" aria-label="Color de día" value={argbToHex(look.appearance.background.day_argb)} onchange={(e) => saveLook((v) => v.appearance.background.day_argb = hexToArgb(e.currentTarget.value, v.appearance.background.day_argb))} />
+                <input type="color" aria-label="Color de noche" value={argbToHex(look.appearance.background.night_argb)} onchange={(e) => saveLook((v) => v.appearance.background.night_argb = hexToArgb(e.currentTarget.value, v.appearance.background.night_argb))} />
+              {/if}</div>
+            <div class="tool-row">
+              <button class="tool-main" onclick={() => saveLook((v) => v.appearance.border.enabled = !v.appearance.border.enabled)}>Borde: {look.appearance.border.enabled ? "sí" : "no"}</button>
+              <button class="tool-main" onclick={() => saveLook((v) => v.appearance.shadow.enabled = !v.appearance.shadow.enabled)}>Sombra: {look.appearance.shadow.enabled ? "sí" : "no"}</button>
+              <button class="tool-main" onclick={() => saveLook((v) => v.appearance.glow.enabled = !v.appearance.glow.enabled)}>Glow: {look.appearance.glow.enabled ? "sí" : "no"}</button></div>
+            <div class="tool-row"><span class="app-name">Expansión</span>
+              <button class="tool-main" onclick={() => saveLook((v) => v.animation.expansion = v.animation.expansion === "fruit" ? "robot" : "fruit")}>{look.animation.expansion === "fruit" ? "Como una fruta" : "Como un robot"}</button></div>
+            <div class="tool-row"><span class="app-name">Rebote</span>
+              <button class="tool-main" onclick={() => saveLook((v) => v.animation.bounce = bounceLevels[(bounceLevels.indexOf(v.animation.bounce) + 1) % bounceLevels.length])}>{bounceLabels[look.animation.bounce]}</button></div>
+            <div class="tool-row"><span class="app-name">Duración {look.animation.duration_percent}%</span>
+              <button class="tool-main" onclick={() => saveLook((v) => v.animation.duration_percent = Math.max(25, v.animation.duration_percent - 10))}>−</button>
+              <button class="tool-main" onclick={() => saveLook((v) => v.animation.duration_percent = Math.min(300, v.animation.duration_percent + 10))}>+</button></div>
+            <div class="tool-row"><button class="tool-main" onclick={() => saveLook((v) => v.animation.reduce = !v.animation.reduce)}>Disminuir animaciones: {look.animation.reduce ? "sí" : "no"}</button></div>
+          {/if}
           {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
         </div>
       {:else if comidasSetup}
@@ -383,13 +426,13 @@
   :global(html, body) { width: 420px; height: 200px; margin: 0; overflow: hidden; background: transparent !important; color: var(--ib-color-on-surface); font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
   :global(body) { user-select: none; }
   .island { position: relative; width: 420px; height: 200px; margin: 0 auto; display: flex; justify-content: center; align-items: flex-start; contain: layout paint; }
-  .capsule { pointer-events: none; position: absolute; z-index: 2; top: 0; width: 180px; height: 36px; border-radius: 0 0 20px 20px; background: var(--ib-color-surface-container-highest); transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
+  .capsule { pointer-events: none; position: absolute; z-index: 2; top: 0; width: 180px; height: 36px; border-radius: 0 0 20px 20px; background: var(--ib-bg, var(--ib-color-surface-container-highest)); box-shadow: var(--ib-box-shadow, none); transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
   .capsule span { display: block; width: 32px; height: 4px; margin: 8px auto; border-radius: 10px; background: var(--ib-color-primary); }
-  .card { position: absolute; top: 0; left: 10px; width: 400px; height: 180px; display: flex; align-items: center; gap: 18px; padding: 52px 44px 16px; background: var(--ib-color-surface-container); border: 1px solid var(--ib-color-outline-variant); border-radius: 0 0 28px 28px; box-shadow: 0 16px 38px color-mix(in srgb, var(--ib-color-shadow) 30%, transparent); opacity: 0; transform: translateY(-12px) scale(.96); transform-origin: top center; transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
+  .card { position: absolute; top: 0; left: 10px; width: 400px; height: 180px; display: flex; align-items: center; gap: 18px; padding: 52px 44px 16px; background: var(--ib-bg, var(--ib-color-surface-container)); border: var(--ib-border-width, 1px) solid var(--ib-border-color, var(--ib-color-outline-variant)); border-radius: 0 0 28px 28px; box-shadow: var(--ib-box-shadow, 0 16px 38px color-mix(in srgb, var(--ib-color-shadow) 30%, transparent)); opacity: 0; transform: translateY(-12px) scale(.96); transform-origin: top center; transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
   .expanded .card { opacity: 1; transform: translateY(0) scale(1); }
   .expanded .capsule { opacity: 0; transform: translateY(-8px); }
   .compact .capsule, .mini .capsule { opacity: 0; transform: translateY(-8px); }
-  .compact-content { display: flex; align-items: center; gap: 10px; max-width: 290px; margin-top: 6px; padding: 9px 18px; border-radius: 0 0 18px 18px; background: var(--ib-color-surface-container); color: var(--ib-color-on-surface); }
+  .compact-content { display: flex; align-items: center; gap: 10px; max-width: 290px; margin-top: 6px; padding: 9px 18px; border-radius: 0 0 18px 18px; background: var(--ib-bg, var(--ib-color-surface-container)); box-shadow: var(--ib-box-shadow, none); color: var(--ib-color-on-surface); }
   .compact-content > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .indicator { pointer-events: none; position: absolute; top: 8px; width: 36px; height: 8px; border-radius: 9px; background: var(--ib-color-primary); }
   .icon { width: 28px; height: 28px; flex: 0 0 auto; display: grid; place-items: center; color: var(--ib-color-on-primary-container); background: var(--ib-color-primary-container); border-radius: 50%; }
