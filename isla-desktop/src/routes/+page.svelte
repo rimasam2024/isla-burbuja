@@ -63,6 +63,33 @@
   let levels = $state<{ volume: number | null; brightness: number | null }>({ volume: null, brightness: null });
   $effect(() => { if (controls) void invoke<typeof levels>("get_levels").then((value) => levels = value); });
   const controlRows = [["volume", "🔊", "Volumen"], ["brightness", "☀", "Brillo"]] as const;
+  // Lanzador y portapapeles: listas con buscador, abiertas con Ctrl+Alt+L y Ctrl+Alt+V.
+  let launcher = $derived(icon === "provider" && card.provider === "launcher");
+  let clipboard = $derived(icon === "provider" && card.provider === "clipboard");
+  type LaunchEntry = { id: string; name: string; target: string };
+  type ClipEntry = { id: number; text: string; pinned: boolean };
+  let query = $state("");
+  let launchItems = $state<LaunchEntry[]>([]);
+  let clipItems = $state<ClipEntry[]>([]);
+  let toolMessage = $state("");
+  let adding = $state(false);
+  let newName = $state("");
+  let newTarget = $state("");
+  async function refreshTools() {
+    if (launcher) launchItems = (await invoke<LaunchEntry[]>("launcher_list", { query }).catch(() => [])).slice(0, 5);
+    if (clipboard) clipItems = (await invoke<ClipEntry[]>("clipboard_list", { query }).catch(() => [])).slice(0, 5);
+  }
+  $effect(() => { if (launcher || clipboard) { query = ""; toolMessage = ""; adding = false; } });
+  $effect(() => { query; if (launcher || clipboard) void refreshTools(); });
+  async function toolAction(command: string, args: Record<string, unknown>, done = "") {
+    toolMessage = "";
+    try { await invoke(command, args); toolMessage = done; } catch (error) { toolMessage = String(error); }
+    await refreshTools();
+  }
+  async function addLaunch() {
+    await toolAction("launcher_add", { name: newName, target: newTarget });
+    if (!toolMessage) { adding = false; newName = ""; newTarget = ""; }
+  }
   let appVolumes = $state<{ name: string; volume: number }[]>([]);
   $effect(() => { if (controls) void invoke<typeof appVolumes>("get_app_volumes").then((apps) => appVolumes = apps.slice(0, 3)).catch(() => {}); });
   function setAppVolume(name: string, value: number) {
@@ -180,6 +207,28 @@
             </label>
           {/each}
         </div>
+      {:else if launcher}
+        <div class="content tool" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="presentation">
+          <input class="search" placeholder="Buscar programa o script…" aria-label="Buscar en el lanzador" bind:value={query} />
+          {#each launchItems as item (item.id)}
+            <div class="tool-row"><button class="tool-main" title={item.target} onclick={() => toolAction("launcher_launch", { id: item.id })}>{item.name}</button><button class="tool-x" aria-label={`Quitar ${item.name}`} onclick={() => toolAction("launcher_remove", { id: item.id })}>✕</button></div>
+          {:else}<span class="na">{query ? "Sin resultados" : "Aún no hay entradas"}</span>{/each}
+          {#if adding}
+            <input class="search" placeholder="Nombre" aria-label="Nombre" bind:value={newName} />
+            <input class="search" placeholder="Ruta del programa o script" aria-label="Ruta" bind:value={newTarget} />
+            <div class="tool-row"><button class="tool-main" onclick={addLaunch}>Guardar</button><button class="tool-x" aria-label="Cancelar" onclick={() => adding = false}>✕</button></div>
+          {:else}<button class="tool-add" onclick={() => adding = true}>＋ Añadir</button>{/if}
+          {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
+        </div>
+      {:else if clipboard}
+        <div class="content tool" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="presentation">
+          <input class="search" placeholder="Buscar en el historial…" aria-label="Buscar en el portapapeles" bind:value={query} />
+          {#each clipItems as item (item.id)}
+            <div class="tool-row"><button class="tool-main" title={item.text} onclick={() => toolAction("clipboard_copy", { id: item.id }, "Copiado")}>{item.pinned ? "📌 " : ""}{item.text.replace(/\s+/g, " ").slice(0, 60)}</button><button class="tool-x" aria-label="Fijar" onclick={() => toolAction("clipboard_pin", { id: item.id })}>📌</button><button class="tool-x" aria-label="Quitar" onclick={() => toolAction("clipboard_remove", { id: item.id })}>✕</button></div>
+          {:else}<span class="na">{query ? "Sin resultados" : "El historial está vacío"}</span>{/each}
+          <button class="tool-add" onclick={() => toolAction("clipboard_clear", {})}>Vaciar (conserva fijados)</button>
+          {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
+        </div>
       {:else}
       <div class="icon large">{icon === "call" ? "☎" : icon === "notification" ? "●" : "↗"}</div>
       <div class="content"><p class="eyebrow">{icon === "call" ? "LLAMADA" : icon === "notification" ? "NOTIFICACIÓN" : icon === "system" ? "SISTEMA" : icon === "provider" ? String(card.provider ?? "PROVEEDOR").toLocaleUpperCase("es") : "EN CURSO"}</p><h1>{title}</h1><p class="subtitle">{subtitle}</p>
@@ -240,6 +289,11 @@
   .slider-row input { flex: 1; min-width: 0; accent-color: var(--ib-color-primary); cursor: pointer; }
   .pct { min-width: 30px; text-align: right; color: var(--ib-color-on-surface-variant); font-size: 12px; font-variant-numeric: tabular-nums; }
   .app-name { width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--ib-color-on-surface-variant); }
+  .tool { gap: 6px; }
+  .search { width: 100%; box-sizing: border-box; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--ib-color-outline, #888); background: transparent; color: inherit; font-size: 13px; }
+  .tool-row { display: flex; gap: 4px; align-items: center; }
+  .tool-main { flex: 1; min-width: 0; text-align: left; padding: 5px 10px; border-radius: 10px; border: 0; background: color-mix(in srgb, var(--ib-color-primary) 18%, transparent); color: inherit; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+  .tool-x, .tool-add { border: 0; background: transparent; color: var(--ib-color-on-surface-variant); font-size: 12px; cursor: pointer; padding: 4px 6px; }
   .na { color: var(--ib-color-on-surface-variant); font-size: 13px; }
   .tabs { position: absolute; top: 6px; left: 50%; max-width: 392px; transform: translateX(-50%); display: flex; align-items: stretch; gap: 3px; padding: 3px; border-radius: 20px; background: var(--ib-color-surface-container-highest); }
   .tab { flex: 1 1 auto; min-width: 44px; max-width: 120px; height: 32px; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 12px; border: 0; border-radius: 16px; background: transparent; color: var(--ib-color-on-surface-variant); font-size: 12px; cursor: pointer; }
