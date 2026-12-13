@@ -52,6 +52,17 @@ Detalle y criterios de aceptación en el [Roadmap](docs/ROADMAP.md#fase-2b--pers
 | `isla-android` | Kotlin + Jetpack Compose + Material 3 Expressive. |
 | `docs` | [Roadmap técnico](docs/ROADMAP.md) y guías. |
 
+## Instalar en el móvil (Android)
+
+1. Descarga `IslaBurbuja.apk` de la última [Release](https://github.com/rimasam2024/isla-burbuja/releases) desde el propio móvil.
+2. Ábrelo; si Android lo pide, permite «instalar apps de esta fuente» al navegador o gestor de archivos que lo abrió.
+3. **Android 13 o superior:** los permisos de accesibilidad y de notificaciones salen bloqueados al instalar fuera de una tienda. Ve a Ajustes → Aplicaciones → Isla Burbuja → menú ⋮ → «Permitir ajustes restringidos».
+4. Abre Isla Burbuja y activa el servicio de accesibilidad, el acceso a notificaciones y el permiso de superposición que te pida la app.
+
+La app no se actualiza sola: instala la APK nueva encima de la anterior (todas se firman con la misma clave, así que se conservan los ajustes). Requiere Android 10 o superior y un procesador de 64 bits.
+
+Para generar la APK firmada desde el código: `.\tools\instalar-android.ps1` (con `-SoloApk` no instala; la deja en `dist/IslaBurbuja.apk`).
+
 ## Compilar
 
 Requisitos: Rust estable, Node.js, y para Android el SDK, NDK y `cargo-ndk`.

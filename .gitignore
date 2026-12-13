@@ -9,3 +9,6 @@ local.properties
 .env
 .idea/
 .DS_Store
+
+keystore.properties
+dist/

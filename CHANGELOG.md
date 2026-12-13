@@ -6,6 +6,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ### Fase 2b — Esquema de personalización (en curso)
 
+- Android: botones del transporte multimedia dibujados (círculo principal de play/pausa con animación al pulsar, anterior/siguiente tonales), botón de enviar respuesta y accesos inferiores en forma de píldora; el progreso usa un punto en lugar de una flecha. Corregido: la isla no reaparecía al desbloquear hasta el siguiente evento (`USER_PRESENT` llega antes de que `isKeyguardLocked` cambie). Instalación: `tools/instalar-android.ps1` compila una APK release firmada con clave propia (`keystore.properties`, fuera de git) y la instala por adb; guía en el README. Sin verificar: instalación desde Releases en otros móviles.
+
 - Hora y fecha: en Android, un toque en la isla en reposo abre la tarjeta de hora y fecha; en escritorio, hora en la cápsula, tarjeta con el atajo `Ctrl+Alt+H` y panel «Siempre visible…».
 
 - Android: ajustes divididos en pantallas por secciones, con guardado automático; posición y tamaño simplificados (orientación, botones −/+ y restablecer); sección «Siempre visible» (hora, fecha y accesos de la barra inferior, `pinned` en el esquema); se quitan las flechas de la barra de pestañas y se ignoran los progresos sin porcentaje (ya no sale «0 %» sin nombre).

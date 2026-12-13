@@ -18,8 +18,18 @@ class LockScreenGuard(private val context: Context, private val target: View, pr
     private val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
     private var foreground: String? = null
     private val receiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = apply()
+        override fun onReceive(context: Context, intent: Intent) {
+            // USER_PRESENT llega antes de que isKeyguardLocked cambie: se toma como desbloqueo.
+            when (intent.action) {
+                Intent.ACTION_USER_PRESENT -> unlocked = true
+                Intent.ACTION_SCREEN_OFF -> unlocked = false
+            }
+            apply()
+            // Respaldo: el estado del bloqueo puede tardar unos ms en actualizarse.
+            target.postDelayed({ apply() }, 400)
+        }
     }
+    private var unlocked = false
 
     fun start() {
         val filter = IntentFilter().apply {
@@ -43,7 +53,7 @@ class LockScreenGuard(private val context: Context, private val target: View, pr
 
     /** Vuelve a evaluar las reglas (p. ej. tras cambiar la configuración). */
     fun apply() {
-        target.visibility = if (islandVisible(rules(), foreground, keyguard.isKeyguardLocked)) View.VISIBLE else View.GONE
+        target.visibility = if (islandVisible(rules(), foreground, keyguard.isKeyguardLocked && !unlocked)) View.VISIBLE else View.GONE
     }
 
     private companion object {
