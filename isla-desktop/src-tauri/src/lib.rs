@@ -565,6 +565,7 @@ fn register_shortcuts(
     use tauri_plugin_global_shortcut::GlobalShortcutExt;
     let manager = app.global_shortcut();
     manager.unregister_all().map_err(|e| e.to_string())?;
+    let mut errors: Vec<String> = Vec::new();
     for shortcut in [
         &shortcuts.controls,
         &shortcuts.launcher,
@@ -572,11 +573,12 @@ fn register_shortcuts(
         &shortcuts.settings,
         &shortcuts.clock,
     ] {
-        manager
-            .register(shortcut.as_str())
-            .map_err(|e| format!("No se pudo registrar «{shortcut}»: {e}"))?;
+        // Se intentan todos: que uno esté ocupado por otra aplicación no debe dejar sin registrar los demás.
+        if let Err(e) = manager.register(shortcut.as_str()) {
+            errors.push(format!("No se pudo registrar «{shortcut}»: {e}"));
+        }
     }
-    Ok(())
+    if errors.is_empty() { Ok(()) } else { Err(errors.join("; ")) }
 }
 
 #[tauri::command]
