@@ -52,6 +52,14 @@ Detalle y criterios de aceptación en el [Roadmap](docs/ROADMAP.md#fase-2b--pers
 | `isla-android` | Kotlin + Jetpack Compose + Material 3 Expressive. |
 | `docs` | [Roadmap técnico](docs/ROADMAP.md) y guías. |
 
+## Instalar en el PC (Windows)
+
+1. Ejecuta `.\tools\instalar-pc.ps1`: compila y abre el instalador `dist\IslaBurbuja-Setup.exe` (también se puede copiar a otro PC; `-SoloExe` solo lo genera).
+2. Pulsa «Siguiente» hasta terminar: se instala por usuario, sin administrador, y crea acceso directo en el menú Inicio.
+3. La primera vez que se abre, la app se registra sola para iniciarse con Windows. Para quitarlo: Configuración → Aplicaciones → Inicio.
+
+**Inicio automático en el móvil:** el servicio de accesibilidad de Android arranca solo al encender el móvil una vez activado; si no está activo, un receptor de arranque levanta la superposición de respaldo (si diste el permiso).
+
 ## Instalar en el móvil (Android)
 
 1. Descarga `IslaBurbuja.apk` de la última [Release](https://github.com/rimasam2024/isla-burbuja/releases) desde el propio móvil.
