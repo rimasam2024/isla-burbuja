@@ -6,7 +6,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ### Fase 2b — Esquema de personalización (en curso)
 
-- Escritorio: selector de pantalla en Ajustes (solo con más de un monitor): el botón «Pantalla» alterna entre la principal y cada monitor, guarda `desktop.monitor`/`monitor_name` y recoloca la isla con la posición de ese monitor. Reutiliza `list_monitors` y `set_config`, que ya existían en el backend. Sin verificar en ejecución: el cambio de pantalla en vivo.
+- Escritorio: selector de pantalla en Ajustes (solo con más de un monitor): el botón «Pantalla» alterna entre la principal y cada monitor, guarda `desktop.monitor`/`monitor_name` y recoloca la isla con la posición de ese monitor. Reutiliza `list_monitors` y `set_config`, que ya existían en el backend. Verificado en Windows con dos monitores.
 
 - Escritorio: la tarjeta de multimedia (YouTube, Spotify…) tiene un slider de volumen del sistema junto al nombre de la app (reutiliza `get_levels`/`set_level`). Probado a mano por el usuario en Windows.
 
