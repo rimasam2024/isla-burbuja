@@ -165,14 +165,7 @@ fun IslandShape(
                     if (page.event is IslandEvent.Media || (page.event is IslandEvent.Notification && page.event.canReply)) {
                         IslandControls(page.title, page.event, onMediaAction, onReply, onFocusable)
                     } else if (page.event == null && (pinned.clock || pinned.calendar)) {
-                        val (time, date) = rememberClock()
-                        androidx.compose.foundation.layout.Column(
-                            Modifier.fillMaxSize().padding(horizontal = 18.dp),
-                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
-                        ) {
-                            if (pinned.clock) Text(time, maxLines = 1, style = MaterialTheme.typography.headlineSmall)
-                            if (pinned.calendar) Text(date, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                        ClockCard(pinned)
                     } else {
                         androidx.compose.foundation.layout.Column(
                             Modifier.fillMaxSize().padding(horizontal = 18.dp),
@@ -362,8 +355,8 @@ private fun IslandControls(
 }
 
 /** Tamaño de la ventana: desplegada necesita más sitio que la cápsula en reposo. */
-fun islandSizeDp(width: Float, height: Float, expanded: Boolean, tabs: Int = 0, utilityBar: Boolean = true): Pair<Float, Float> =
-    if (expanded) maxOf(width, 300f) to maxOf(height, 100f) + (if (utilityBar) UTILITY_BAR_HEIGHT_DP else 0f) + (if (tabs > 1) TAB_BAR_HEIGHT_DP else 0f) else width to height
+fun islandSizeDp(width: Float, height: Float, expanded: Boolean, tabs: Int = 0, utilityBar: Boolean = true, minHeight: Float = 100f): Pair<Float, Float> =
+    if (expanded) maxOf(width, 300f) to maxOf(height, minHeight) + (if (utilityBar) UTILITY_BAR_HEIGHT_DP else 0f) + (if (tabs > 1) TAB_BAR_HEIGHT_DP else 0f) else width to height
 
 val DEFAULT_PINNED = uniffi.isla_core.PinnedConfig(clock = false, calendar = false, torch = true, qr = true, controls = true, launcher = true)
 

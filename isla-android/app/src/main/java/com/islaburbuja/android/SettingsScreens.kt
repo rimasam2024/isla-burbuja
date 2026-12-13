@@ -109,8 +109,8 @@ fun PinnedSettings(config: IslandConfig, onChange: (IslandConfig) -> Unit) {
     fun set(next: PinnedConfig) = onChange(config.copy(pinned = next))
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("En reposo", style = MaterialTheme.typography.titleMedium)
-        PinnedRow("Hora", "En la cápsula y en la tarjeta desplegada", pinned.clock) { set(pinned.copy(clock = it)) }
-        PinnedRow("Fecha (calendario)", "Día de hoy en la tarjeta desplegada", pinned.calendar) { set(pinned.copy(calendar = it)) }
+        PinnedRow("Hora", "En la cápsula y en la tarjeta (también es una pestaña cuando hay avisos)", pinned.clock) { set(pinned.copy(clock = it)) }
+        PinnedRow("Calendario del mes", "Junto a la hora en la tarjeta desplegada", pinned.calendar) { set(pinned.copy(calendar = it)) }
         Text("Accesos de la isla desplegada", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 10.dp))
         PinnedRow("Linterna", null, pinned.torch) { set(pinned.copy(torch = it)) }
         PinnedRow("Escáner QR", null, pinned.qr) { set(pinned.copy(qr = it)) }

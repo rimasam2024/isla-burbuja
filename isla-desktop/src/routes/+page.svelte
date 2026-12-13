@@ -208,6 +208,12 @@
     change(next.pinned);
     try { pinnedCfg = (await invoke("set_config", { config: next })) as typeof pinnedCfg; pinned = pinnedCfg!.pinned; toolMessage = ""; } catch (error) { toolMessage = String(error); }
   }
+  // Calendario del mes: huecos hasta el primer día (semana desde el lunes) y los días.
+  let calendarCells = $derived.by(() => {
+    const first = new Date(minute.getFullYear(), minute.getMonth(), 1);
+    const days = new Date(minute.getFullYear(), minute.getMonth() + 1, 0).getDate();
+    return [...Array((first.getDay() + 6) % 7).fill(0), ...Array.from({ length: days }, (_, i) => i + 1)];
+  });
   let eventsSetup = $derived(icon === "provider" && card.provider === "events_setup");
   type EvColor = { source: "system" | "custom"; day_argb: number; night_argb: number };
   type Ev = {
@@ -433,13 +439,19 @@
         </div>
       {:else if clockCard}
         <div class="content">
-          {#if pinned.clock || !pinned.calendar}<h1>{timeText}</h1>{/if}{#if pinned.calendar || !pinned.clock}<p class="subtitle">{dateText}</p>{/if}
+          <div class="clock-text">{#if pinned.clock || !pinned.calendar}<h1>{timeText}</h1>{/if}<p class="subtitle">{dateText}</p></div>
+          {#if pinned.calendar}
+            <div class="cal" aria-label="Calendario del mes">
+              {#each ["L", "M", "X", "J", "V", "S", "D"] as d}<span class="head">{d}</span>{/each}
+              {#each calendarCells as day}<span class:today={day === minute.getDate()}>{day || ""}</span>{/each}
+            </div>
+          {/if}
         </div>
       {:else if pinnedSetup}
         <div class="content tool" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="presentation">
           {#if pinnedCfg}
             <div class="tool-row"><span class="app-name">Hora en la cápsula</span><button class="tool-main" onclick={() => savePinned((v) => v.clock = !v.clock)}>{pinnedCfg.pinned.clock ? "Sí" : "No"}</button></div>
-            <div class="tool-row"><span class="app-name">Fecha en la tarjeta</span><button class="tool-main" onclick={() => savePinned((v) => v.calendar = !v.calendar)}>{pinnedCfg.pinned.calendar ? "Sí" : "No"}</button></div>
+            <div class="tool-row"><span class="app-name">Calendario del mes</span><button class="tool-main" onclick={() => savePinned((v) => v.calendar = !v.calendar)}>{pinnedCfg.pinned.calendar ? "Sí" : "No"}</button></div>
             <span class="na">La tarjeta de hora y fecha se abre con su atajo (Ctrl+Alt+H).</span>
           {/if}
           {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
@@ -599,6 +611,10 @@
   :global(body) { user-select: none; }
   .island { position: relative; width: 420px; height: 200px; margin: 0 auto; display: flex; justify-content: center; align-items: flex-start; contain: layout paint; }
   .capsule { pointer-events: none; position: absolute; z-index: 2; top: 0; width: 180px; height: 36px; border-radius: 0 0 20px 20px; background: var(--ib-bg, var(--ib-color-surface-container-highest)); box-shadow: var(--ib-box-shadow, none); transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
+  .clock-text { flex: 1; min-width: 0; }
+  .cal { display: grid; grid-template-columns: repeat(7, 20px); grid-auto-rows: 15px; font-size: 10px; line-height: 15px; text-align: center; }
+  .cal .head { color: var(--ib-color-on-surface-variant); }
+  .cal .today { border-radius: 50%; background: var(--ib-color-primary); color: var(--ib-color-surface); }
   .capsule .clock { display: block; font-style: normal; font-size: 13px; line-height: 36px; text-align: center; color: var(--ib-color-on-surface); }
   .capsule span { display: block; width: 32px; height: 4px; margin: 8px auto; border-radius: 10px; background: var(--ib-color-primary); }
   .card { position: absolute; top: 0; left: 10px; width: 400px; height: 180px; display: flex; align-items: center; gap: 18px; padding: 52px 44px 16px; background: var(--ib-bg, var(--ib-color-surface-container)); border: var(--ib-border-width, 1px) solid var(--ib-border-color, var(--ib-color-outline-variant)); border-radius: 0 0 28px 28px; box-shadow: var(--ib-box-shadow, 0 16px 38px color-mix(in srgb, var(--ib-color-shadow) 30%, transparent)); opacity: 0; transform: translateY(-12px) scale(.96); transform-origin: top center; transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
