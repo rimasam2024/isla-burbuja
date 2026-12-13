@@ -131,6 +131,27 @@
   async function moveIsland(dx: number, dy: number) {
     try { offset = await invoke<[number, number]>("set_island_offset", { x: offset[0] + dx, y: offset[1] + dy }); toolMessage = "Posición guardada para este monitor"; } catch (error) { toolMessage = String(error); }
   }
+  // Pantalla donde aparece la isla: "primary" o el monitor con ese nombre (`desktop.monitor` en la configuración).
+  type MonitorInfo = { name: string; width: number; height: number; scale: number; primary: boolean };
+  let monitors = $state<MonitorInfo[]>([]);
+  $effect(() => { if (settings) void invoke<MonitorInfo[]>("list_monitors").then((list) => monitors = list).catch(() => {}); });
+  let monitorLabel = $derived.by(() => {
+    const desktop = cfg?.desktop as { monitor?: string; monitor_name?: string } | undefined;
+    const index = desktop?.monitor === "named" ? monitors.findIndex((m) => m.name === desktop.monitor_name) : -1;
+    return index >= 0 ? `Pantalla ${index + 1} · ${monitors[index].width}×${monitors[index].height}` : "Principal";
+  });
+  async function cycleMonitor() {
+    if (!cfg || monitors.length < 2) return;
+    const desktop = cfg.desktop as { monitor?: string; monitor_name?: string };
+    const current = desktop.monitor === "named" ? monitors.findIndex((m) => m.name === desktop.monitor_name) : -1;
+    const next = current + 1 >= monitors.length ? -1 : current + 1; // -1 = principal
+    const choice = next < 0 ? { monitor: "primary", monitor_name: "" } : { monitor: "named", monitor_name: monitors[next].name };
+    try {
+      cfg = await invoke<Config>("set_config", { config: { ...cfg, desktop: { ...cfg.desktop, ...choice } } });
+      offset = await invoke<[number, number]>("get_island_offset");
+      toolMessage = "Pantalla guardada";
+    } catch (error) { toolMessage = String(error); }
+  }
   async function exportConfig() {
     try { toolMessage = (await invoke<boolean>("export_config")) ? "Configuración exportada" : ""; } catch (error) { toolMessage = String(error); }
   }
@@ -435,6 +456,9 @@
             <div class="tool-row"><span class="app-name">{label}</span>
               <button class="tool-main" onclick={() => { capturing = name; toolMessage = ""; }} onkeydown={(e) => capturing === name && void captureShortcut(e, name)} onblur={() => { if (capturing === name) capturing = null; }}>{capturing === name ? "Pulsa el atajo… (Esc cancela)" : (cfg?.desktop.shortcuts[name] ?? "…")}</button></div>
           {/each}
+          {#if monitors.length > 1}
+            <div class="tool-row"><span class="app-name">Pantalla</span><button class="tool-main" title="Cambia la pantalla donde aparece la isla" onclick={cycleMonitor}>{monitorLabel}</button></div>
+          {/if}
           <div class="tool-row"><span class="app-name">Posición {offset[0]}, {offset[1]}</span>
             <button class="tool-main" onclick={() => moveIsland(-4, 0)}>◀</button><button class="tool-main" onclick={() => moveIsland(4, 0)}>▶</button><button class="tool-main" onclick={() => moveIsland(0, -4)}>▲</button><button class="tool-main" onclick={() => moveIsland(0, 4)}>▼</button></div>
           <div class="tool-row"><button class="tool-main" onclick={() => invoke("open_panel", { id: "look_setup", title: "Apariencia" })}>Apariencia y animaciones…</button></div>
