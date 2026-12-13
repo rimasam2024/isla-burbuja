@@ -12,7 +12,7 @@ use crate::protocol::CoreError;
 use crate::schema::{
     complete_events, default_events, validate_animation, validate_appearance, validate_events,
     validate_placement, validate_profiles, validate_visibility, AnimationConfig, AppearanceConfig,
-    EventConfig, HapticsConfig, Profile, VisibilityConfig,
+    EventConfig, HapticsConfig, PinnedConfig, Profile, VisibilityConfig,
 };
 
 /// Versión actual del esquema de configuración.
@@ -265,6 +265,8 @@ pub struct IslandConfig {
     pub animation: AnimationConfig,
     pub haptics: HapticsConfig,
     pub visibility: VisibilityConfig,
+    /// Elementos que se muestran de forma continua.
+    pub pinned: PinnedConfig,
     /// Eventos de la mini cápsula (uno por tipo del catálogo).
     pub events: Vec<EventConfig>,
 }
@@ -282,6 +284,7 @@ impl Default for IslandConfig {
             animation: AnimationConfig::default(),
             haptics: HapticsConfig::default(),
             visibility: VisibilityConfig::default(),
+            pinned: PinnedConfig::default(),
             events: default_events(),
         }
     }

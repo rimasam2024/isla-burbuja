@@ -108,7 +108,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
             setContent {
                 IslandTheme(config) {
                     val placement = currentPlacement()
-                    val (sizeW, sizeH) = islandSizeDp(placement.widthDp, placement.heightDp, snapshot?.mode == IslandMode.EXPANDED, snapshot?.tabs?.size ?: 0)
+                    val (sizeW, sizeH) = islandSizeDp(placement.widthDp, placement.heightDp, snapshot?.mode == IslandMode.EXPANDED, snapshot?.tabs?.size ?: 0, utilityItems(config.pinned).isNotEmpty())
                     IslandShape(
                         style = config.android.style,
                         mode = snapshot?.mode ?: IslandMode.IDLE,
@@ -120,6 +120,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
                         event = snapshot?.current?.event,
                         eventLook = snapshot?.current?.look,
                         entryKey = snapshot?.current?.updatedMs?.toLong() ?: 0L,
+                        pinned = config.pinned,
                         onMediaAction = { app, action -> IslandNotificationListener.mediaControl(app, action) },
                         onReply = { id, text -> IslandNotificationListener.replyTo(id, text) },
                         onFocusable = ::setFocusable,
@@ -202,13 +203,13 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
 
     /** Pestañas de las fuentes activas, con el nombre legible de cada aplicación. */
     private fun tabItems(): List<TabItem> = snapshot?.tabs.orEmpty().map { tab ->
-        val label = if ('.' in tab.label) appLabel(tab.label) else tab.label
+        val label = (if ('.' in tab.label) appLabel(tab.label) else tab.label).ifBlank { "Aviso" }
         val glyph = when {
             tab.id.startsWith("media:") -> "\u266B"
             tab.slot.name == "CALL" -> "\u260E"
             tab.slot.name == "PROGRESS" -> "\u2193"
             tab.slot.name == "SYSTEM" -> "\u26A1"
-            else -> "\u25CF"
+            else -> ""
         }
         TabItem(tab.id, label, glyph, tab.selected)
     }
@@ -299,7 +300,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
         if (!::layout.isInitialized || !shown) return
         val p = currentPlacement()
         val density = resources.displayMetrics.density
-        val (w, h) = islandSizeDp(p.widthDp, p.heightDp, snapshot?.mode == IslandMode.EXPANDED, snapshot?.tabs?.size ?: 0)
+        val (w, h) = islandSizeDp(p.widthDp, p.heightDp, snapshot?.mode == IslandMode.EXPANDED, snapshot?.tabs?.size ?: 0, utilityItems(config.pinned).isNotEmpty())
         layout.width = (w * density).toInt().coerceAtLeast(1)
         layout.height = (h * density).toInt().coerceAtLeast(1)
         layout.x = (cutoutCenterX - resources.displayMetrics.widthPixels / 2 + p.offsetXDp * density).toInt()

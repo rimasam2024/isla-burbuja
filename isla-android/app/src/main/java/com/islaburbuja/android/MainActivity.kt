@@ -81,8 +81,17 @@ class MainActivity : ComponentActivity() {
         val initial = ConfigStore.load(this)
         setContent {
             var config by remember { mutableStateOf(initial) }
+            var screen by remember { mutableStateOf<String?>(null) }
             androidx.compose.runtime.SideEffect { haptics = config.haptics }
             pendingImport = { config = it }
+            // Los cambios se guardan solos poco después de tocar algo: no hay botón «Guardar».
+            androidx.compose.runtime.LaunchedEffect(config) {
+                if (config != initial) {
+                    kotlinx.coroutines.delay(350)
+                    ConfigStore.save(this@MainActivity, config)
+                }
+            }
+            androidx.activity.compose.BackHandler(enabled = screen != null) { screen = null }
             IslandTheme(config) {
               // Sin Surface el texto usa el color por defecto y el fondo es el de la ventana: puede quedar ilegible.
               Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
@@ -90,104 +99,121 @@ class MainActivity : ComponentActivity() {
                     Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Text("Isla Burbuja", style = MaterialTheme.typography.headlineMedium)
-                    Text("Ajustes de la isla", style = MaterialTheme.typography.titleLarge)
-                    Text("Estilo")
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AndroidStyle.values().forEach { style ->
-                            OutlinedButton(onClick = { config = config.copy(android = config.android.copy(style = style)) }) {
-                                Text(style.label(), maxLines = 1, softWrap = false)
+                    val current = screen
+                    if (current == null) {
+                        Text("Isla Burbuja", style = MaterialTheme.typography.headlineMedium)
+                        SettingsHome { screen = it }
+                    } else {
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            OutlinedButton(onClick = { screen = null }) { Text("\u2039 Atrás") }
+                            Text(SETTINGS_SECTIONS.first { it.first == current }.second, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 12.dp))
+                        }
+                        when (current) {
+                            "look" -> LookScreen(config) { config = it }
+                            "position" -> PositionSettings(config) { config = it }
+                            "pinned" -> PinnedSettings(config) { config = it }
+                            "events" -> EventsSettings(config) { config = it }
+                            "gestures" -> GesturesScreen(config) { config = it }
+                            "visibility" -> VisibilitySettings(config) { config = it }
+                            "haptics" -> HapticsSettings(config) { config = it }
+                            "tools" -> ToolsScreen(config)
+                            "permissions" -> PermissionsScreen()
+                            "demo" -> {
+                                DemoButton("Multimedia") { sendDemo("media") }
+                                DemoButton("Notificación") { sendDemo("notification") }
+                                DemoButton("Llamada entrante") { sendDemo("call") }
+                                DemoButton("Progreso") { sendDemo("progress") }
+                                DemoButton("Descartar") { sendDemo("dismiss") }
                             }
                         }
                     }
-                    Text("Tema", style = MaterialTheme.typography.titleMedium)
-                    Text("Modo")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ThemeMode.values().forEach { mode ->
-                            OutlinedButton(onClick = { config = config.copy(theme = config.theme.copy(mode = mode)) }) { Text(mode.label()) }
-                        }
-                    }
-                    Text("Origen del color")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ColorSource.values().forEach { source ->
-                            OutlinedButton(onClick = { config = config.copy(theme = config.theme.copy(colorSource = source)) }) { Text(if (source == ColorSource.SYSTEM) "Sistema" else "Propio") }
-                        }
-                    }
-                    Text("Color propio (solo con origen «Propio»)")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(0xFF6750A4.toInt(), 0xFF006C4C.toInt(), 0xFF984061.toInt(), 0xFF0061A4.toInt()).forEach { seed ->
-                            Button(
-                                onClick = { config = config.copy(theme = config.theme.copy(customSeedArgb = seed.toUInt())) },
-                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = androidx.compose.ui.graphics.Color(seed)),
-                            ) { Text("●") }
-                        }
-                    }
-
-                    Text("Calibración vertical", style = MaterialTheme.typography.titleMedium)
-                    val portrait = Profiles.placement(config, Orientation.PORTRAIT)
-                    fun setPortrait(p: Placement) { config = Profiles.withPlacement(config, Orientation.PORTRAIT, p) }
-                    CalibrationControl("Desplazamiento X", portrait.offsetXDp, -100f..100f) { setPortrait(portrait.copy(offsetXDp = it)) }
-                    CalibrationControl("Desplazamiento Y", portrait.offsetYDp, -50f..120f) { setPortrait(portrait.copy(offsetYDp = it)) }
-                    CalibrationControl("Ancho", portrait.widthDp, 40f..300f) { setPortrait(portrait.copy(widthDp = it)) }
-                    CalibrationControl("Alto", portrait.heightDp, 16f..100f) { setPortrait(portrait.copy(heightDp = it)) }
-                    Text("Calibración horizontal", style = MaterialTheme.typography.titleMedium)
-                    val landscape = Profiles.placement(config, Orientation.LANDSCAPE)
-                    fun setLandscape(p: Placement) { config = Profiles.withPlacement(config, Orientation.LANDSCAPE, p) }
-                    CalibrationControl("Desplazamiento X", landscape.offsetXDp, -200f..200f) { setLandscape(landscape.copy(offsetXDp = it)) }
-                    CalibrationControl("Desplazamiento Y", landscape.offsetYDp, -50f..120f) { setLandscape(landscape.copy(offsetYDp = it)) }
-                    CalibrationControl("Ancho", landscape.widthDp, 40f..300f) { setLandscape(landscape.copy(widthDp = it)) }
-                    CalibrationControl("Alto", landscape.heightDp, 16f..100f) { setLandscape(landscape.copy(heightDp = it)) }
-                    LookSettings(config) { config = it }
-                    VisibilitySettings(config) { config = it }
-                    HapticsSettings(config) { config = it }
-                    EventsSettings(config) { config = it }
-                    Text("Gestos", style = MaterialTheme.typography.titleMedium)
-                    val gestures = config.android.gestures
-                    fun cycle(current: String) = GESTURE_ACTIONS[(GESTURE_ACTIONS.indexOfFirst { it.first == current } + 1).mod(GESTURE_ACTIONS.size)].first
-                    listOf(
-                        Triple("Toque", gestures.tap) { v: String -> gestures.copy(tap = v) },
-                        Triple("Doble toque", gestures.doubleTap) { v: String -> gestures.copy(doubleTap = v) },
-                        Triple("Pulsación larga", gestures.longPress) { v: String -> gestures.copy(longPress = v) },
-                        Triple("Deslizar a la izquierda", gestures.swipeLeft) { v: String -> gestures.copy(swipeLeft = v) },
-                        Triple("Deslizar a la derecha", gestures.swipeRight) { v: String -> gestures.copy(swipeRight = v) },
-                        Triple("Deslizar hacia abajo", gestures.swipeDown) { v: String -> gestures.copy(swipeDown = v) },
-                    ).forEach { (label, action, update) ->
-                        OutlinedButton(onClick = { config = config.copy(android = config.android.copy(gestures = update(cycle(action)))) }, Modifier.fillMaxWidth()) {
-                            Text("$label: ${GESTURE_ACTIONS.first { it.first == action }.second}", maxLines = 1)
-                        }
-                    }
-                    Text("Vista previa", style = MaterialTheme.typography.titleMedium)
-                    Card(Modifier.fillMaxWidth()) {
-                        IslandShape(config.android.style, uniffi.isla_core.IslandMode.EXPANDED, config.theme.motion,
-                            Modifier.padding(12.dp).size(portrait.widthDp.dp, portrait.heightDp.dp))
-                    }
-                    Button(onClick = { ConfigStore.save(this@MainActivity, config) }, Modifier.fillMaxWidth()) { Text("Guardar configuración") }
-
-                    Text("Copia de la configuración", style = MaterialTheme.typography.titleMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { ConfigStore.save(this@MainActivity, config); exportLauncher.launch("isla-burbuja-config.json") }) { Text("Exportar") }
-                        OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Text("Importar") }
-                    }
-                    Text("Utilidades", style = MaterialTheme.typography.titleMedium)
-                    Button(onClick = { UtilitiesActivity.open(this@MainActivity, UtilitiesActivity.TAB_CONTROLS) }, Modifier.fillMaxWidth()) { Text("Controles, lanzador y códigos QR") }
-                    Text("Comidas", style = MaterialTheme.typography.titleMedium)
-                    Button(onClick = { ComidasActivity.open(this@MainActivity) }, Modifier.fillMaxWidth()) { Text("Conectar con Comidas") }
-                    Text("Permisos", style = MaterialTheme.typography.titleLarge)
-                    Button(onClick = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }, Modifier.fillMaxWidth()) { Text("Activar servicio de accesibilidad") }
-                    Button(onClick = { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }, Modifier.fillMaxWidth()) { Text("Permitir acceso a notificaciones") }
-                    Button(onClick = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-                    }, Modifier.fillMaxWidth()) { Text("Permitir superposición") }
-                    Text("Los ajustes restringidos de Android pueden requerir habilitar la app desde Información de la aplicación.")
-                    Text("Demostración", style = MaterialTheme.typography.titleLarge)
-                    DemoButton("Multimedia") { sendDemo("media") }
-                    DemoButton("Notificación") { sendDemo("notification") }
-                    DemoButton("Llamada entrante") { sendDemo("call") }
-                    DemoButton("Progreso") { sendDemo("progress") }
-                    DemoButton("Descartar") { sendDemo("dismiss") }
                 }
               }
             }
+        }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun LookScreen(config: uniffi.isla_core.IslandConfig, set: (uniffi.isla_core.IslandConfig) -> Unit) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Estilo", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AndroidStyle.values().forEach { style ->
+                    OutlinedButton(onClick = { set(config.copy(android = config.android.copy(style = style))) }) {
+                        Text((if (config.android.style == style) "● " else "") + style.label(), maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+            Text("Tema", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ThemeMode.values().forEach { mode ->
+                    OutlinedButton(onClick = { set(config.copy(theme = config.theme.copy(mode = mode))) }) { Text((if (config.theme.mode == mode) "● " else "") + mode.label()) }
+                }
+            }
+            Text("Origen del color")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ColorSource.values().forEach { source ->
+                    OutlinedButton(onClick = { set(config.copy(theme = config.theme.copy(colorSource = source))) }) { Text((if (config.theme.colorSource == source) "● " else "") + if (source == ColorSource.SYSTEM) "Sistema" else "Propio") }
+                }
+            }
+            Text("Color propio (solo con origen «Propio»)")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0xFF6750A4.toInt(), 0xFF006C4C.toInt(), 0xFF984061.toInt(), 0xFF0061A4.toInt()).forEach { seed ->
+                    Button(
+                        onClick = { set(config.copy(theme = config.theme.copy(customSeedArgb = seed.toUInt()))) },
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = androidx.compose.ui.graphics.Color(seed)),
+                    ) { Text("●") }
+                }
+            }
+            LookSettings(config, set)
+        }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun GesturesScreen(config: uniffi.isla_core.IslandConfig, set: (uniffi.isla_core.IslandConfig) -> Unit) {
+        val gestures = config.android.gestures
+        fun cycle(current: String) = GESTURE_ACTIONS[(GESTURE_ACTIONS.indexOfFirst { it.first == current } + 1).mod(GESTURE_ACTIONS.size)].first
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Toca un gesto para cambiar su acción.")
+            listOf(
+                Triple("Toque", gestures.tap) { v: String -> gestures.copy(tap = v) },
+                Triple("Doble toque", gestures.doubleTap) { v: String -> gestures.copy(doubleTap = v) },
+                Triple("Pulsación larga", gestures.longPress) { v: String -> gestures.copy(longPress = v) },
+                Triple("Deslizar a la izquierda", gestures.swipeLeft) { v: String -> gestures.copy(swipeLeft = v) },
+                Triple("Deslizar a la derecha", gestures.swipeRight) { v: String -> gestures.copy(swipeRight = v) },
+                Triple("Deslizar hacia abajo", gestures.swipeDown) { v: String -> gestures.copy(swipeDown = v) },
+            ).forEach { (label, action, update) ->
+                OutlinedButton(onClick = { set(config.copy(android = config.android.copy(gestures = update(cycle(action))))) }, Modifier.fillMaxWidth()) {
+                    Text("$label: ${GESTURE_ACTIONS.first { it.first == action }.second}", maxLines = 1)
+                }
+            }
+        }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun ToolsScreen(config: uniffi.isla_core.IslandConfig) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Utilidades", style = MaterialTheme.typography.titleMedium)
+            Button(onClick = { UtilitiesActivity.open(this@MainActivity, UtilitiesActivity.TAB_CONTROLS) }, Modifier.fillMaxWidth()) { Text("Controles, lanzador y códigos QR") }
+            Text("Comidas", style = MaterialTheme.typography.titleMedium)
+            Button(onClick = { ComidasActivity.open(this@MainActivity) }, Modifier.fillMaxWidth()) { Text("Conectar con Comidas") }
+            Text("Copia de la configuración", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { ConfigStore.save(this@MainActivity, config); exportLauncher.launch("isla-burbuja-config.json") }) { Text("Exportar") }
+                OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Text("Importar") }
+            }
+        }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun PermissionsScreen() {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onClick = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }, Modifier.fillMaxWidth()) { Text("Activar servicio de accesibilidad") }
+            Button(onClick = { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }, Modifier.fillMaxWidth()) { Text("Permitir acceso a notificaciones") }
+            Button(onClick = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            }, Modifier.fillMaxWidth()) { Text("Permitir superposición") }
+            Text("Los ajustes restringidos de Android pueden requerir habilitar la app desde Información de la aplicación.")
         }
     }
 
@@ -209,14 +235,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun sendDemo(event: String) = sendBroadcast(Intent(IslandOverlayService.ACTION_DEMO).setPackage(packageName).putExtra("event", event))
-}
-
-@androidx.compose.runtime.Composable
-private fun CalibrationControl(label: String, value: Float, range: ClosedFloatingPointRange<Float>, change: (Float) -> Unit) {
-    Column {
-        Text("$label: ${value.toInt()} dp")
-        Slider(value = value.coerceIn(range), onValueChange = change, valueRange = range)
-    }
 }
 
 @androidx.compose.runtime.Composable

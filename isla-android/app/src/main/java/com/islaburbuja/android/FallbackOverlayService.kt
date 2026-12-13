@@ -90,11 +90,12 @@ class FallbackOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwne
             setContent {
                 IslandTheme(config) {
                     val p = placement()
-                    val (sizeW, sizeH) = islandSizeDp(p.widthDp, p.heightDp, snapshot?.mode == IslandMode.EXPANDED)
+                    val (sizeW, sizeH) = islandSizeDp(p.widthDp, p.heightDp, snapshot?.mode == IslandMode.EXPANDED, 0, utilityItems(config.pinned).isNotEmpty())
                     IslandShape(config.android.style, snapshot?.mode ?: IslandMode.IDLE, config.theme.motion,
                         androidx.compose.ui.Modifier.size(sizeW.dp, sizeH.dp),
                         snapshot?.current?.let { displayTitle(it.event) } ?: "Isla Burbuja",
-                        snapshot?.current?.let { displaySubtitle(it.event) }.orEmpty()) {
+                        snapshot?.current?.let { displaySubtitle(it.event) }.orEmpty(),
+                        pinned = config.pinned) {
                         update(engine.input(it, System.currentTimeMillis().toULong()))
                     }
                 }
@@ -126,7 +127,7 @@ class FallbackOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwne
     private fun place() {
         if (!::params.isInitialized) return
         val p = placement(); val density = resources.displayMetrics.density
-        val (w, h) = islandSizeDp(p.widthDp, p.heightDp, snapshot?.mode == IslandMode.EXPANDED)
+        val (w, h) = islandSizeDp(p.widthDp, p.heightDp, snapshot?.mode == IslandMode.EXPANDED, 0, utilityItems(config.pinned).isNotEmpty())
         params.width = (w * density).toInt().coerceAtLeast(1)
         params.height = (h * density).toInt().coerceAtLeast(1)
         params.x = (centerX - resources.displayMetrics.widthPixels / 2 + p.offsetXDp * density).toInt()

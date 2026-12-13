@@ -319,6 +319,33 @@ impl Default for VisibilityConfig {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
+#[serde(default)]
+pub struct PinnedConfig {
+    /// Hora siempre visible (cápsula en reposo y tarjeta desplegada vacía).
+    pub clock: bool,
+    /// Fecha de hoy en la tarjeta desplegada vacía.
+    pub calendar: bool,
+    /// Accesos de la barra inferior de la isla desplegada.
+    pub torch: bool,
+    pub qr: bool,
+    pub controls: bool,
+    pub launcher: bool,
+}
+
+impl Default for PinnedConfig {
+    fn default() -> Self {
+        Self {
+            clock: false,
+            calendar: false,
+            torch: true,
+            qr: true,
+            controls: true,
+            launcher: true,
+        }
+    }
+}
+
 /// ¿Debe verse la isla? Oculta con el teléfono bloqueado si `lock_screen` está
 /// desactivado y mientras la aplicación en primer plano esté en `hidden_apps`.
 /// `hide_fullscreen` lo decide cada plataforma, que es quien conoce la pantalla.
