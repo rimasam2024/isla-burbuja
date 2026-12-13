@@ -33,7 +33,7 @@ fun ClockCard(pinned: PinnedConfig) {
     val (time, date) = rememberClock()
     Row(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-            if (pinned.clock || !pinned.calendar) Text(time, maxLines = 1, style = MaterialTheme.typography.headlineSmall)
+            Text(time, maxLines = 1, style = MaterialTheme.typography.headlineSmall)
             Text(date, maxLines = if (pinned.calendar) 3 else 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (pinned.calendar) MonthGrid(LocalDate.now())

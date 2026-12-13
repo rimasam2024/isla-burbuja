@@ -439,7 +439,7 @@
         </div>
       {:else if clockCard}
         <div class="content clock-row">
-          <div class="clock-text">{#if pinned.clock || !pinned.calendar}<h1>{timeText}</h1>{/if}<p class="subtitle">{dateText}</p></div>
+          <div class="clock-text"><h1>{timeText}</h1><p class="subtitle">{dateText}</p></div>
           {#if pinned.calendar}
             <div class="cal" aria-label="Calendario del mes">
               {#each ["L", "M", "X", "J", "V", "S", "D"] as d}<span class="head">{d}</span>{/each}
