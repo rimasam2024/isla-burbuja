@@ -358,7 +358,7 @@ private fun IslandControls(
 fun islandSizeDp(width: Float, height: Float, expanded: Boolean, tabs: Int = 0, utilityBar: Boolean = true, minHeight: Float = 100f): Pair<Float, Float> =
     if (expanded) maxOf(width, 300f) to maxOf(height, minHeight) + (if (utilityBar) UTILITY_BAR_HEIGHT_DP else 0f) + (if (tabs > 1) TAB_BAR_HEIGHT_DP else 0f) else width to height
 
-val DEFAULT_PINNED = uniffi.isla_core.PinnedConfig(clock = false, calendar = false, torch = true, qr = true, controls = true, launcher = true)
+val DEFAULT_PINNED = uniffi.isla_core.PinnedConfig(clock = false, calendar = true, torch = true, qr = true, controls = true, launcher = true)
 
 /** Accesos de la barra inferior que están activados en los ajustes. */
 fun utilityItems(pinned: uniffi.isla_core.PinnedConfig): List<Pair<String, String>> = buildList {

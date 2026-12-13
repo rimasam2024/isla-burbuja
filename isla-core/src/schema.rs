@@ -337,7 +337,7 @@ impl Default for PinnedConfig {
     fn default() -> Self {
         Self {
             clock: false,
-            calendar: false,
+            calendar: true,
             torch: true,
             qr: true,
             controls: true,
