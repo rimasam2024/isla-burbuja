@@ -46,6 +46,8 @@ import uniffi.isla_core.motionTokens
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 
 @Composable
 fun IslandShape(
@@ -252,7 +254,7 @@ fun IslandShape(
 private fun eventGlyph(event: IslandEvent?) = when (event) {
     is IslandEvent.Media -> "\u266B"
     is IslandEvent.Call -> "\u260E"
-    is IslandEvent.Progress -> "\u2193"
+    is IslandEvent.Progress -> "\u25CF"
     is IslandEvent.System -> "\u26A1"
     null -> ""
     else -> "\u25CF"
@@ -297,7 +299,7 @@ private fun MediaProgress(event: IslandEvent.Media, onMediaAction: (String, Stri
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(formatClock(position), style = MaterialTheme.typography.labelSmall)
         androidx.compose.foundation.layout.Box(
-            Modifier.weight(1f).padding(horizontal = 8.dp).height(14.dp)
+            Modifier.weight(1f).padding(horizontal = 8.dp).height(14.dp).clip(RoundedCornerShape(50))
                 .pointerInput(duration) {
                     detectTapGestures { offset -> if (duration > 0) onMediaAction(event.app, "seek:${(offset.x / size.width * duration).toLong()}") }
                 },
@@ -307,6 +309,57 @@ private fun MediaProgress(event: IslandEvent.Media, onMediaAction: (String, Stri
             androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(fraction).height(4.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)))
         }
         Text(if (duration > 0) formatClock(duration) else "--:--", style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+private enum class TransportIcon { PREVIOUS, PLAY, PAUSE, NEXT }
+
+/**
+ * Botón circular del transporte multimedia con el icono dibujado (sin depender de glifos de texto).
+ * El principal (play/pausa) va relleno con el color primario; los demás, tonales. Cambia de forma
+ * al pulsarlo (círculo → cuadrado redondeado) y el icono se anima entre play y pausa.
+ */
+@Composable
+private fun TransportButton(icon: TransportIcon, size: androidx.compose.ui.unit.Dp, primary: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val container = if (primary) scheme.primary else scheme.surfaceVariant
+    val content = if (primary) scheme.onPrimary else scheme.onSurfaceVariant
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val corner by androidx.compose.animation.core.animateDpAsState(if (pressed) size / 3.2f else size / 2, label = "corner")
+    val scale by androidx.compose.animation.core.animateFloatAsState(if (pressed) 0.92f else 1f, label = "scale")
+    androidx.compose.foundation.layout.Box(
+        Modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(RoundedCornerShape(corner)).background(container)
+            .clickable(interaction, androidx.compose.material3.ripple()) { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(size * 0.46f)) {
+            val w = this.size.width
+            val h = this.size.height
+            fun tri(x0: Float, x1: Float) = androidx.compose.ui.graphics.Path().apply {
+                moveTo(x0, 0f); lineTo(x1, h / 2); lineTo(x0, h); close()
+            }
+            when (icon) {
+                TransportIcon.PLAY -> drawPath(tri(w * 0.12f, w * 0.95f), content)
+                TransportIcon.PAUSE -> {
+                    val bar = w * 0.28f
+                    val r = androidx.compose.ui.geometry.CornerRadius(bar * 0.3f)
+                    drawRoundRect(content, androidx.compose.ui.geometry.Offset(w * 0.1f, 0f), androidx.compose.ui.geometry.Size(bar, h), r)
+                    drawRoundRect(content, androidx.compose.ui.geometry.Offset(w * 0.9f - bar, 0f), androidx.compose.ui.geometry.Size(bar, h), r)
+                }
+                TransportIcon.NEXT -> {
+                    drawPath(tri(0f, w * 0.78f), content)
+                    drawRoundRect(content, androidx.compose.ui.geometry.Offset(w * 0.82f, 0f), androidx.compose.ui.geometry.Size(w * 0.18f, h), androidx.compose.ui.geometry.CornerRadius(w * 0.06f))
+                }
+                TransportIcon.PREVIOUS -> {
+                    drawPath(androidx.compose.ui.graphics.Path().apply {
+                        moveTo(w, 0f); lineTo(w * 0.22f, h / 2); lineTo(w, h); close()
+                    }, content)
+                    drawRoundRect(content, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Size(w * 0.18f, h), androidx.compose.ui.geometry.CornerRadius(w * 0.06f))
+                }
+            }
+        }
     }
 }
 
@@ -325,9 +378,11 @@ private fun IslandControls(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(title, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val app = event.app
-                    Text("\u23EE", Modifier.clickable { onMediaAction(app, "previous") }.padding(8.dp))
-                    Text(if (event.playing) "\u23F8" else "\u25B6", Modifier.clickable { onMediaAction(app, "play_pause") }.padding(8.dp))
-                    Text("\u23ED", Modifier.clickable { onMediaAction(app, "next") }.padding(8.dp))
+                    TransportButton(TransportIcon.PREVIOUS, 32.dp, primary = false) { onMediaAction(app, "previous") }
+                    androidx.compose.foundation.layout.Spacer(Modifier.size(6.dp))
+                    TransportButton(if (event.playing) TransportIcon.PAUSE else TransportIcon.PLAY, 44.dp, primary = true) { onMediaAction(app, "play_pause") }
+                    androidx.compose.foundation.layout.Spacer(Modifier.size(6.dp))
+                    TransportButton(TransportIcon.NEXT, 32.dp, primary = false) { onMediaAction(app, "next") }
                 }
                 MediaProgress(event, onMediaAction)
             }
@@ -345,9 +400,14 @@ private fun IslandControls(
                     textStyle = androidx.compose.ui.text.TextStyle(color = MaterialTheme.colorScheme.onSurface),
                     modifier = Modifier.weight(1f),
                 )
-                Text("\u27A4", Modifier.clickable {
-                    if (text.isNotBlank()) { onReply(event.id, text); text = "" }
-                }.padding(8.dp))
+                androidx.compose.foundation.layout.Box(
+                    Modifier.size(36.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(if (text.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable { if (text.isNotBlank()) { onReply(event.id, text); text = "" } },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("\u27A4", color = if (text.isNotBlank()) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             else -> Unit
         }
@@ -400,7 +460,12 @@ const val UTILITY_BAR_HEIGHT_DP = 36f
 private fun UtilityBar(pinned: uniffi.isla_core.PinnedConfig, onUtility: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
         utilityItems(pinned).forEach { (id, label) ->
-            Text(label, Modifier.clickable { onUtility(id) }.padding(horizontal = 8.dp, vertical = 6.dp), maxLines = 1, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                label,
+                Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                    .clickable { onUtility(id) }.padding(horizontal = 12.dp, vertical = 5.dp),
+                maxLines = 1, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

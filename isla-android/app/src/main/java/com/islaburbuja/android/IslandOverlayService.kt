@@ -235,7 +235,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
         val glyph = when {
             tab.id.startsWith("media:") -> "\u266B"
             tab.slot.name == "CALL" -> "\u260E"
-            tab.slot.name == "PROGRESS" -> "\u2193"
+            tab.slot.name == "PROGRESS" -> "\u25CF"
             tab.slot.name == "SYSTEM" -> "\u26A1"
             else -> ""
         }
