@@ -883,9 +883,30 @@ fn set_island_offset(
     Ok((x, y))
 }
 
+/// Activa el inicio con el sistema solo la primera vez; si después se quita
+/// del sistema, no se vuelve a activar.
+fn enable_autostart_once(app: &tauri::AppHandle, config_dir: &std::path::Path) {
+    use tauri_plugin_autostart::ManagerExt;
+    let marker = config_dir.join("autostart-initialized");
+    if marker.exists() {
+        return;
+    }
+    match app.autolaunch().enable() {
+        Ok(()) => {
+            let _ = fs::create_dir_all(config_dir);
+            let _ = fs::write(&marker, "1");
+        }
+        Err(error) => eprintln!("No se pudo activar el inicio con el sistema: {error}"),
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(
@@ -950,6 +971,7 @@ pub fn run() {
             app.manage(Arc::new(comidas::ComidasState::load(
                 config_dir.join("comidas.json"),
             )));
+            enable_autostart_once(app.handle(), &config_dir);
             start_timer(&state);
             start_theme_listener(app.handle().clone());
             let window = app.get_webview_window("island").expect("island window");
