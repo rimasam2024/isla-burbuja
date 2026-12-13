@@ -438,7 +438,7 @@
           {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
         </div>
       {:else if clockCard}
-        <div class="content">
+        <div class="content clock-row">
           <div class="clock-text">{#if pinned.clock || !pinned.calendar}<h1>{timeText}</h1>{/if}<p class="subtitle">{dateText}</p></div>
           {#if pinned.calendar}
             <div class="cal" aria-label="Calendario del mes">
@@ -611,6 +611,7 @@
   :global(body) { user-select: none; }
   .island { position: relative; width: 420px; height: 200px; margin: 0 auto; display: flex; justify-content: center; align-items: flex-start; contain: layout paint; }
   .capsule { pointer-events: none; position: absolute; z-index: 2; top: 0; width: 180px; height: 36px; border-radius: 0 0 20px 20px; background: var(--ib-bg, var(--ib-color-surface-container-highest)); box-shadow: var(--ib-box-shadow, none); transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
+  .content.clock-row { flex-direction: row; align-items: center; gap: 14px; }
   .clock-text { flex: 1; min-width: 0; }
   .cal { display: grid; grid-template-columns: repeat(7, 20px); grid-auto-rows: 15px; font-size: 10px; line-height: 15px; text-align: center; }
   .cal .head { color: var(--ib-color-on-surface-variant); }
