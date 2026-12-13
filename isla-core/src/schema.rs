@@ -332,7 +332,7 @@ pub fn island_visible(
         return false;
     }
     match foreground_app {
-        Some(app) => !visibility.hidden_apps.iter().any(|hidden| *hidden == app),
+        Some(app) => !visibility.hidden_apps.contains(&app),
         None => true,
     }
 }

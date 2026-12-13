@@ -396,8 +396,8 @@ fn island_visibility_rules() {
     use isla_core::*;
     let mut v = VisibilityConfig::default();
     assert!(island_visible(v.clone(), None, false));
-    assert!(island_visible(v.clone(), Some("com.x".into()), true));
     assert!(!v.lock_screen);
+    assert!(!island_visible(v.clone(), Some("com.x".into()), true));
     assert!(!island_visible(v.clone(), None, true));
     v.lock_screen = true;
     assert!(island_visible(v.clone(), None, true));
