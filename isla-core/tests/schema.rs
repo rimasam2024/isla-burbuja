@@ -339,10 +339,24 @@ fn system_item_carries_event_look() {
 fn every_event_kind_but_peripheral_battery_has_a_source() {
     use isla_core::*;
     let kinds = [
-        SystemKind::Battery, SystemKind::Charging, SystemKind::Bluetooth, SystemKind::Usb, SystemKind::Wifi,
-        SystemKind::Location, SystemKind::PowerSaver, SystemKind::Unlock, SystemKind::Microphone, SystemKind::Camera,
-        SystemKind::Hotspot, SystemKind::Vpn, SystemKind::Headphones, SystemKind::SoundMode, SystemKind::Dnd,
-        SystemKind::AdaptiveBrightness, SystemKind::DarkTheme, SystemKind::AutoRotate,
+        SystemKind::Battery,
+        SystemKind::Charging,
+        SystemKind::Bluetooth,
+        SystemKind::Usb,
+        SystemKind::Wifi,
+        SystemKind::Location,
+        SystemKind::PowerSaver,
+        SystemKind::Unlock,
+        SystemKind::Microphone,
+        SystemKind::Camera,
+        SystemKind::Hotspot,
+        SystemKind::Vpn,
+        SystemKind::Headphones,
+        SystemKind::SoundMode,
+        SystemKind::Dnd,
+        SystemKind::AdaptiveBrightness,
+        SystemKind::DarkTheme,
+        SystemKind::AutoRotate,
     ];
     let mapped: Vec<EventKind> = kinds
         .iter()
@@ -352,6 +366,22 @@ fn every_event_kind_but_peripheral_battery_has_a_source() {
     for kind in EventKind::ALL {
         if kind != EventKind::PeripheralBattery {
             assert!(mapped.contains(&kind), "sin origen: {kind:?}");
+        }
+    }
+}
+
+#[test]
+fn sample_event_passes_the_gate_for_enabled_events() {
+    use isla_core::*;
+    let events = event_catalog_default();
+    for kind in EventKind::ALL {
+        match event_sample(kind, Some(5)) {
+            Some(IslandEvent::System { kind: k, on, value, .. }) => {
+                assert!(system_event_allowed(&events, k, on, value), "{kind:?} no pasa el filtro");
+                assert_eq!(event_kind_for(k, on), Some(kind));
+            }
+            Some(_) => panic!("{kind:?}: no es un evento del sistema"),
+            None => assert_eq!(kind, EventKind::PeripheralBattery),
         }
     }
 }

@@ -223,6 +223,11 @@
     change(target);
     try { evCfg = (await invoke("set_config", { config: next })) as typeof evCfg; toolMessage = ""; } catch (error) { toolMessage = String(error); }
   }
+  async function previewEvent() {
+    if (!ev) return;
+    if (!ev.enabled) { toolMessage = "Activa el evento para verlo"; return; }
+    try { await invoke("preview_event", { kind: evKind }); toolMessage = "Evento mostrado: pulsa su pestaña si no lo ves"; } catch (error) { toolMessage = String(error); }
+  }
   const argbToHex = (argb: number) => "#" + (argb & 0xffffff).toString(16).padStart(6, "0");
   const hexToArgb = (hex: string, previous: number) => (((previous >>> 24) || 0xff) * 0x1000000 + parseInt(hex.slice(1), 16)) >>> 0;
   type ComidasSettings = { enabled: boolean; url: string; key: string; app_url: string };
@@ -430,6 +435,7 @@
                 {#each evCfg.events as e (e.kind)}<option value={e.kind}>{evLabels[e.kind] ?? e.kind}{e.enabled ? "" : " (desactivado)"}</option>{/each}
               </select>
               {#if ev}<button class="tool-main" onclick={() => saveEvent((v) => v.enabled = !v.enabled)}>{ev.enabled ? "Activado" : "Desactivado"}</button>{/if}
+              {#if ev}<button class="tool-main" onclick={previewEvent}>Animar</button>{/if}
             </div>
             <div class="tool-row">
               {#each evTabs as t, i}<button class="tool-main" aria-pressed={evTab === i} onclick={() => evTab = i}>{evTab === i ? "● " : ""}{t}</button>{/each}

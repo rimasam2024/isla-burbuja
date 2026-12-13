@@ -5,8 +5,8 @@ mod launcher;
 mod platform;
 
 use isla_core::{
-    CallState, Engine, IslandConfig, IslandEvent, IslandSnapshot, UserInput, color_roles,
-    config_default, config_from_json, config_to_json, css_theme,
+    CallState, Engine, EventKind, IslandConfig, IslandEvent, IslandSnapshot, UserInput,
+    color_roles, config_default, config_from_json, config_to_json, css_theme, event_sample,
 };
 use serde::Serialize;
 use std::{
@@ -175,6 +175,39 @@ fn island_input(
         .lock()
         .map_err(|e| e.to_string())?
         .input(input, now_ms());
+    Ok(publish(state.inner(), snapshot))
+}
+
+/// Vista previa del editor de eventos: dispara el evento por el camino real, con su aspecto y su animación.
+#[tauri::command]
+fn preview_event(
+    kind: EventKind,
+    state: tauri::State<'_, Arc<AppState>>,
+) -> Result<IslandSnapshot, String> {
+    let threshold = state
+        .config
+        .lock()
+        .map_err(|e| e.to_string())?
+        .events
+        .iter()
+        .find(|e| e.kind == kind)
+        .and_then(|e| e.threshold_percent);
+    let event = event_sample(kind, threshold).ok_or("Este evento aún no tiene vista previa")?;
+    let snapshot = {
+        let mut engine = state.engine.lock().map_err(|e| e.to_string())?;
+        if engine.items().iter().any(|i| i.event == event) {
+            // Mismo evento todavía visible: se retira para que la entrada se repita.
+            let id = engine
+                .items()
+                .iter()
+                .find(|i| i.event == event)
+                .map(|i| i.source_id.clone());
+            if let Some(id) = id {
+                engine.push_event(IslandEvent::Dismiss { id }, now_ms());
+            }
+        }
+        engine.push_event(event, now_ms())
+    };
     Ok(publish(state.inner(), snapshot))
 }
 
@@ -955,6 +988,7 @@ pub fn run() {
             island_input,
             island_select,
             push_demo_event,
+            preview_event,
             get_snapshot,
             media_control,
             get_artworks,

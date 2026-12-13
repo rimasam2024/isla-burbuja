@@ -22,6 +22,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import uniffi.isla_core.eventSample
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -46,6 +48,7 @@ private const val MAX_VARIANT = 15
 fun EventsSettings(config: IslandConfig, onChange: (IslandConfig) -> Unit) {
     var selected by remember { mutableStateOf<EventKind?>(null) }
     var tab by remember { mutableIntStateOf(0) }
+    val context = LocalContext.current
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Eventos", style = MaterialTheme.typography.titleMedium)
@@ -60,7 +63,7 @@ fun EventsSettings(config: IslandConfig, onChange: (IslandConfig) -> Unit) {
                     modifier = Modifier.padding(start = 8.dp),
                 )
             }
-            if (selected == e.kind) EventEditor(e, tab, { tab = it }) { onChange(config.withEvent(it)) }
+            if (selected == e.kind) EventEditor(e, tab, { tab = it }, onPreview = { sample -> sample?.let { SystemEventsReceiver.send(context, it) } }) { onChange(config.withEvent(it)) }
         }
     }
 }
@@ -69,9 +72,10 @@ private fun IslandConfig.withEvent(updated: EventConfig) =
     copy(events = events.map { if (it.kind == updated.kind) updated else it })
 
 @Composable
-private fun EventEditor(e: EventConfig, tab: Int, onTab: (Int) -> Unit, onChange: (EventConfig) -> Unit) {
+private fun EventEditor(e: EventConfig, tab: Int, onTab: (Int) -> Unit, onPreview: (uniffi.isla_core.IslandEvent?) -> Unit, onChange: (EventConfig) -> Unit) {
     val titles = listOf("Contenido", "Icono", "Color", "Entrada")
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(start = 8.dp)) {
+        Button(onClick = { onPreview(eventSample(e.kind, e.thresholdPercent)) }, enabled = e.enabled && e.kind != EventKind.PERIPHERAL_BATTERY) { Text(if (e.enabled) "Animar" else "Activa el evento para verlo") }
         TabRow(selectedTabIndex = tab) {
             titles.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { onTab(i) }, text = { Text(t) }) }
         }

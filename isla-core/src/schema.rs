@@ -9,7 +9,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::config::{ColorSource, Placement};
-use crate::protocol::{CoreError, SystemKind};
+use crate::protocol::{CoreError, IslandEvent, SystemKind};
 
 /// Máximo de perfiles guardados (evita archivos importados desmesurados).
 pub const MAX_PROFILES: usize = 64;
@@ -589,6 +589,61 @@ pub fn event_kind_for(kind: SystemKind, on: bool) -> Option<EventKind> {
         SystemKind::DarkTheme => Some(EventKind::DarkThemeChanged),
         SystemKind::AutoRotate => pick(EventKind::AutoRotateOn, EventKind::AutoRotateOff),
     }
+}
+
+/// Cambio del sistema de ejemplo que dispara `kind`; sirve para la vista previa
+/// del editor. `None` para los eventos que aún no tienen origen.
+pub fn event_sample(kind: EventKind, threshold_percent: Option<u32>) -> Option<IslandEvent> {
+    use SystemKind as S;
+    let (system, on, value, label): (S, bool, Option<f32>, Option<&str>) = match kind {
+        EventKind::ChargeStarted => (S::Charging, true, None, None),
+        EventKind::ChargeStopped => (S::Charging, false, None, None),
+        EventKind::BatteryLow => (
+            S::Battery,
+            true,
+            Some(threshold_percent.unwrap_or(5) as f32),
+            None,
+        ),
+        EventKind::PowerSaverOn => (S::PowerSaver, true, None, None),
+        EventKind::PowerSaverOff => (S::PowerSaver, false, None, None),
+        EventKind::WifiConnected => (S::Wifi, true, None, None),
+        EventKind::WifiDisconnected => (S::Wifi, false, None, None),
+        EventKind::HotspotOn => (S::Hotspot, true, None, None),
+        EventKind::HotspotOff => (S::Hotspot, false, None, None),
+        EventKind::VpnOn => (S::Vpn, true, None, None),
+        EventKind::VpnOff => (S::Vpn, false, None, None),
+        EventKind::BluetoothOn => (S::Bluetooth, true, None, None),
+        EventKind::BluetoothOff => (S::Bluetooth, false, None, None),
+        EventKind::HeadphonesConnected => (S::Headphones, true, None, None),
+        EventKind::HeadphonesDisconnected => (S::Headphones, false, None, None),
+        EventKind::LocationOn => (S::Location, true, None, None),
+        EventKind::LocationOff => (S::Location, false, None, None),
+        EventKind::DeviceUnlocked => (S::Unlock, true, None, None),
+        EventKind::SoundModeChanged => (S::SoundMode, true, None, Some("Vibración")),
+        EventKind::DndOn => (S::Dnd, true, None, None),
+        EventKind::DndOff => (S::Dnd, false, None, None),
+        EventKind::AdaptiveBrightnessOn => (S::AdaptiveBrightness, true, None, None),
+        EventKind::AdaptiveBrightnessOff => (S::AdaptiveBrightness, false, None, None),
+        EventKind::DarkThemeChanged => (S::DarkTheme, true, None, Some("Oscuro")),
+        EventKind::AutoRotateOn => (S::AutoRotate, true, None, None),
+        EventKind::AutoRotateOff => (S::AutoRotate, false, None, None),
+        EventKind::UsbConnected => (S::Usb, true, None, None),
+        EventKind::UsbDisconnected => (S::Usb, false, None, None),
+        EventKind::MicrophoneInUse => (S::Microphone, true, None, None),
+        EventKind::CameraInUse => (S::Camera, true, None, None),
+        EventKind::PeripheralBattery => return None,
+    };
+    Some(IslandEvent::System {
+        kind: system,
+        on,
+        value,
+        label: label.map(str::to_owned),
+    })
+}
+
+#[uniffi::export(name = "event_sample")]
+fn event_sample_ffi(kind: EventKind, threshold_percent: Option<u32>) -> Option<IslandEvent> {
+    event_sample(kind, threshold_percent)
 }
 
 /// Configuración del evento que dispara un cambio del sistema, si existe.
