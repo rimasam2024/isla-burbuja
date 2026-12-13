@@ -7,10 +7,16 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.view.View
 import androidx.core.content.ContextCompat
+import uniffi.isla_core.VisibilityConfig
+import uniffi.isla_core.islandVisible
 
-/** Oculta la isla mientras el teléfono está bloqueado; se muestra al desbloquear. Basado en eventos. */
-class LockScreenGuard(private val context: Context, private val target: View) {
+/**
+ * Oculta la isla según las reglas de visibilidad: teléfono bloqueado (si no se permite en la
+ * pantalla de bloqueo) y aplicaciones ocultas. Basado en eventos: bloqueo y cambios de ventana.
+ */
+class LockScreenGuard(private val context: Context, private val target: View, private val rules: () -> VisibilityConfig) {
     private val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+    private var foreground: String? = null
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = apply()
     }
@@ -29,7 +35,18 @@ class LockScreenGuard(private val context: Context, private val target: View) {
         runCatching { context.unregisterReceiver(receiver) }
     }
 
-    private fun apply() {
-        target.visibility = if (keyguard.isKeyguardLocked) View.GONE else View.VISIBLE
+    /** Aplicación en primer plano según el servicio de accesibilidad; ignora el sistema y la propia isla. */
+    fun onForeground(packageName: String?) {
+        if (packageName == null || packageName == context.packageName || packageName in IGNORED) return
+        if (packageName != foreground) { foreground = packageName; apply() }
+    }
+
+    /** Vuelve a evaluar las reglas (p. ej. tras cambiar la configuración). */
+    fun apply() {
+        target.visibility = if (islandVisible(rules(), foreground, keyguard.isKeyguardLocked)) View.VISIBLE else View.GONE
+    }
+
+    private companion object {
+        val IGNORED = setOf("com.android.systemui", "android")
     }
 }

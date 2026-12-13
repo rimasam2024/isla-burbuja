@@ -71,5 +71,8 @@ fun IslandTheme(config: uniffi.isla_core.IslandConfig, content: @Composable () -
             inversePrimary = values.getValue("inversePrimary"), scrim = values.getValue("scrim"),
         )
     }
-    MaterialTheme(colorScheme = scheme, content = content)
+    val look = IslandLook(Profiles.appearance(context, config), config.animation, dark)
+    androidx.compose.runtime.CompositionLocalProvider(LocalIslandLook provides look) {
+        MaterialTheme(colorScheme = scheme, content = content)
+    }
 }

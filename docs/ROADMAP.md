@@ -1,8 +1,8 @@
-# Isla Burbuja — Roadmap técnico (Android + Windows + macOS, iOS en Fase 8)
+# Isla Burbuja — Roadmap técnico (Android + Windows + macOS + Linux, iOS en Fase 8)
 
 ## Contexto
 Carpeta `G:/Proyectos/Isla Burbuja` vacía. Objetivo: una isla dinámica propia, inspirada en las funciones de Material Capsule pero **sin su nombre, marca ni recursos**, gratuita y sin muros de pago, con integración con `Comidas`.
-Decisiones tomadas con el usuario: **Tauri 2 + Rust** en escritorio, **Windows + macOS + Android**, **iOS como Fase 8** (solo Live Activities y widgets) y distribución por **GitHub Releases**.
+Decisiones tomadas con el usuario: **Tauri 2 + Rust** en escritorio, **Windows + macOS + Linux + Android** (Linux se añade en la Fase 2b, 2026-12-13), **iOS como Fase 8** (solo Live Activities y widgets) y distribución por **GitHub Releases**.
 Proyectos existentes que se reutilizan:
 - `G:/Proyectos/Comidas`: PWA con Supabase (auth, Postgres con RLS y Realtime) y la Edge Function `send-reminders`.
 
@@ -18,6 +18,7 @@ isla-core/        Rust (workspace). Protocolo de eventos (serde), modelo de "tar
 isla-desktop/     Tauri 2. Backend Rust = isla-core + capa nativa por SO.
   src-tauri/platform/windows/   windows-rs (WinRT + Win32)
   src-tauri/platform/macos/     objc2 / IOKit / CoreAudio
+  src-tauri/platform/linux/     zbus (D-Bus: MPRIS, notificaciones, UPower), gtk-layer-shell, udev
   ui/                           Svelte 5 + TypeScript; tokens M3 Expressive propios
                                 (material-color-utilities para color dinámico)
 isla-android/     Kotlin + Jetpack Compose + M3 Expressive; isla-core vía UniFFI (.so con cargo-ndk)
@@ -27,7 +28,8 @@ isla-ios/         (Fase 8) Swift + ActivityKit/WidgetKit; isla-core vía UniFFI
 Principios:
 - **Basado en eventos, sin sondeo continuo.** Cada fuente (multimedia, notificación, hardware) emite `IslandEvent` → un *scheduler* de prioridades en `isla-core` decide qué tarjeta se muestra (llamada > multimedia > descarga > sistema). La misma lógica sirve en todas las plataformas.
 - **Proveedores de tarjetas como plugins** (`trait CardProvider`): Comidas es el primero. Añadir una fuente no toca el motor.
-- **Ventana de escritorio:** transparente, sin bordes, `always_on_top`, `skip_taskbar` y `set_ignore_cursor_events(true)` en reposo. En ese modo la ventana no recibe el ratón, así que el *hover* lo detecta Rust con un hook de bajo nivel del ratón (Windows) o un monitor global (macOS), que solo reacciona dentro del rectángulo de la isla y entonces desactiva el click-through. En macOS se usa un `NSPanel` (plugin `tauri-nspanel`) con nivel de barra de estado y `canJoinAllSpaces | fullScreenAuxiliary`, alineado con el notch.
+- **Ventana de escritorio:** transparente, sin bordes, `always_on_top`, `skip_taskbar` y `set_ignore_cursor_events(true)` en reposo. En ese modo la ventana no recibe el ratón, así que el *hover* lo detecta Rust con un hook de bajo nivel del ratón (Windows) o un monitor global (macOS), que solo reacciona dentro del rectángulo de la isla y entonces desactiva el click-through. En macOS se usa un `NSPanel` (plugin `tauri-nspanel`) con nivel de barra de estado y `canJoinAllSpaces | fullScreenAuxiliary`, alineado con el notch. En **Linux** la ventana depende del servidor gráfico: en X11 se usa `_NET_WM_STATE_ABOVE` con región de entrada vacía para el click-through; en Wayland una ventana normal no puede estar siempre encima ni fijar su posición, así que se usa `wlr-layer-shell` (`gtk-layer-shell`) donde el compositor lo soporte (Hyprland, Sway, KDE), con XWayland como respaldo en GNOME (sin verificar).
+- **Esquema de personalización:** perfiles, apariencia, animaciones y eventos comparten un único esquema JSON versionado definido en `isla-core` (Fase 2b). Compose y Svelte solo lo leen y lo muestran; no tienen modelos propios.
 - **Android:** ventana `TYPE_ACCESSIBILITY_OVERLAY` desde el `AccessibilityService` (se dibuja sobre la barra de estado), con `TYPE_APPLICATION_OVERLAY` como respaldo. Se posiciona con `WindowInsets.displayCutout` y calibración manual.
 - Las versiones de las APIs (Tauri 2, UniFFI, M3 Expressive y las APIs de macOS) **se verifican con Context7 en la Fase 0**: este roadmap no las ha contrastado.
 
@@ -52,11 +54,70 @@ Cada fase indica sus entregables, dependencias y criterios de aceptación (CA). 
 - **Android:** `MediaSessionManager.getActiveSessions` (con `NotificationListenerService` como credencial); seekbar y carátula estática o giratoria; respuesta rápida con `RemoteInput`; tarjeta de llamada (notificaciones de categoría `call` + `TelecomManager`); progreso de descargas (leyendo `EXTRA_PROGRESS` de las notificaciones de Chrome, Telegram y Play); eventos de batería, Bluetooth, Wi-Fi, ubicación, ahorro de batería y desbloqueo por `BroadcastReceiver`.
 - **Windows:** SMTC (`GlobalSystemMediaTransportControlsSessionManager`); notificaciones con `UserNotificationListener` (**exige identidad de paquete**: MSIX o *sparse package*, ver Riesgos); descargas vigilando `.crdownload`/`.part` en las carpetas configuradas; USB (`CM_Register_Notification`); Bluetooth (`DeviceWatcher`); batería (`GetSystemPowerStatus`); CPU/RAM/red (`sysinfo`, opcional, a 1 Hz y solo con la isla visible); micrófono y cámara en uso (`CapabilityAccessManager\ConsentStore`).
 - **macOS:** multimedia con MediaRemote, **restringido desde macOS 15.4** (se sustituye por un adaptador; sin verificar); USB con IOKit; micrófono con `kAudioDevicePropertyDeviceIsRunningSomewhere`; batería con IOPowerSources. **Las notificaciones de otras apps no tienen API pública en macOS:** solo se muestran las propias y las sincronizadas desde Android (Fase 6).
+- **Linux (se completa en la Fase 2b):** multimedia por MPRIS (D-Bus, `zbus`), batería por UPower, USB por udev y Bluetooth por BlueZ, todo por señales y sin sondeo. Notificaciones de otras apps vigilando `org.freedesktop.Notifications` como monitor de D-Bus (sin verificar; en Wayland y con sandbox Flatpak puede estar restringido).
 - CA: Spotify, navegador y VLC se controlan desde la isla en los tres SO; las notificaciones de Android se pueden responder desde la isla; conectar unos auriculares genera su tarjeta en menos de 1 s.
+
+### Fase 2b — Personalización total y catálogo completo de eventos
+Depende de las Fases 1 y 2. Todo queda desbloqueado: no hay límite de eventos activos ni flags «pro». El esquema se diseña primero en `isla-core`; las interfaces se construyen después.
+
+**1. Esquema JSON versionado y migraciones** (primer entregable, bloquea el resto)
+- Define `profiles`, `appearance`, `motion`, `haptics`, `visibility` y `events`, con migración desde el esquema actual de `IslandConfig` y validación al importar.
+- Exportar/importar sigue siendo JSON y debe poder cargarse entre Android y escritorio (las claves específicas de una plataforma se ignoran en la otra, no fallan).
+- Tests de serialización, migración y de rechazo de valores fuera de rango.
+
+**2. Perfiles por resolución y orientación**
+- Cada perfil guarda tamaño, posición X/Y y aspecto de la cápsula, y se elige por clave: Android = resolución + orientación; escritorio = monitor (identificador + resolución + escala) con horizontal/vertical.
+- Si no hay perfil para la clave actual, se crea a partir del más parecido. Cambiar de monitor o de orientación aplica el perfil sin reiniciar.
+
+**3. Apariencia de la cápsula**
+- Color y transparencia independientes para modo día y modo noche; Material You en Android y color de acento del sistema en escritorio (también en Linux, por el portal de apariencia de XDG, sin verificar).
+- Contorno, sombra, degradado del recorte, luz suave (glow) y efecto visual al tocar.
+- Vista previa en vivo en ambas interfaces.
+
+**4. Motor de animaciones**
+- Estilos de expansión «Como una fruta» (orgánico) y «Como un robot» (geométrico), definidos como tokens de `isla-core` sobre los resortes M3 ya existentes.
+- Rebote: Ninguno, Normal, Alto y Máx. Duración: slider porcentual con `-` y `+`. Opción «Disminuir animaciones» que además respeta la preferencia de movimiento reducido del sistema.
+- Vista previa con botón «Animar», selector de estado (contraída o mini) y tema claro/oscuro.
+
+**5. Hápticos granulares (Android)**
+- Intensidad No, Suave, Media o Fuerte, y activación independiente para apertura y cierre, gestos y dentro de la app (usa `VibrationEffect` y `HapticFeedbackConstants`; se comprueba en Context7).
+
+**6. Visibilidad global y por aplicación**
+- Interruptor de tarjetas en la pantalla de bloqueo (parte ya hecha con `LockScreenGuard`) y lista de apps instaladas con nombre y paquete para ocultar la isla por app, p. ej. en juegos.
+- Escritorio: la misma regla por proceso o ventana en primer plano, junto con la ocultación a pantalla completa de la Fase 7.
+
+**7. Catálogo completo de eventos de la mini cápsula** (sin límite de activos)
+- Hoy `SystemKind` cubre batería, carga, Bluetooth, USB, Wi-Fi, ubicación, ahorro de batería, desbloqueo, micrófono y cámara. Se añaden o completan:
+  - Energía: carga detenida y batería baja con umbral configurable (por defecto 5 %).
+  - Conectividad: Wi-Fi conectado/desconectado, hotspot, VPN y auriculares conectados/desconectados.
+  - Sonido: modo (sonido, vibración, silencio) y No molestar.
+  - Pantalla: brillo adaptativo, tema oscuro y giro automático.
+  - Hardware: USB conectado/desconectado y batería de periféricos (Bluetooth GATT estándar; protocolos propietarios como el de AirPods quedan fuera salvo que se verifique que son viables).
+- Android: `BroadcastReceiver`, `ContentObserver` y `ConnectivityManager.NetworkCallback`. Escritorio: equivalentes por SO; los que no existan en una plataforma (p. ej. giro automático en un sobremesa) se omiten con motivo y no se simulan.
+- Prioridad en el scheduler: los eventos de sistema siguen por debajo de llamada, multimedia y descarga.
+
+**8. Editor visual de 4 pestañas por evento**
+- Vista previa en tiempo real, indicador de posición L/R y botón «Mostrar evento».
+- Pestaña 1, contenido y movimiento: variante del contenido (varios iconos por evento), animación (Fija, Movimiento, Tachado) y velocidad.
+- Pestaña 2, icono: estilo (Relleno, Tono, Simple), forma (squircle, cuadrado redondeado, cuadrado, círculo, orgánicas) y efecto (Normal, Cristal, Cristal suave, Matiz, Holograma).
+- Pestaña 3, color: día y noche independientes, con Monet o color propio.
+- Pestaña 4, animación de entrada: Ninguno, Chispas, Radar, Ondulado, Halo, Píxeles, Glyph, Vice, Gemini, Halftone y Outline.
+- Los efectos deben dibujarse con recursos propios (formas, sombreadores, canvas), sin reutilizar activos de Material Capsule; nombres como «Gemini» o «Vice» son solo etiquetas de estilo y no usan marcas ni recursos de terceros.
+
+**9. Linux como plataforma de escritorio**
+- Capa `platform/linux`, CI en Ubuntu con `cargo clippy` y `svelte-check`, y las funciones de esta fase con sus equivalentes: eventos por D-Bus/udev, perfiles por monitor (Wayland y X11) y apariencia por portal de XDG.
+- Brillo por `sysfs`/`ddcutil` y volumen por PipeWire/PulseAudio se tratan en la Fase 3; los atajos globales en Wayland pasan por el portal `GlobalShortcuts`.
+
+- CA:
+  - Un perfil guardado para una combinación de resolución y orientación se restaura al volver a ella, en Android y en escritorio.
+  - Todos los eventos del catálogo se pueden activar a la vez y se muestran con «Mostrar evento» en la plataforma que los admite; los que no existen en una plataforma constan como tales.
+  - Cada evento se edita en las 4 pestañas con vista previa fiel y el resultado se guarda, exporta e importa por JSON sin pérdida.
+  - Las animaciones respetan «Disminuir animaciones» y se mantienen a 60 fps en la isla contraída y en la expandida (perfilado, sin verificar).
+  - En Linux la isla arranca y se expande al pasar el ratón en al menos una sesión X11 y una Wayland con `layer-shell`; en GNOME/Wayland queda documentada la limitación.
 
 ### Fase 3 — Sliders, gestos, atajos, utilidades y personalización total
 - **Android:** brillo (`WRITE_SETTINGS`), volumen, intensidad de linterna (`turnOnTorchWithStrengthLevel`, API 33+, con encendido/apagado de respaldo), lanzador con buscador, contactos rápidos y gestor de códigos QR/barras (ZXing, local); gestos de toque, doble toque, pulsación larga, deslizamientos y *scroll-to-top* (con `AccessibilityService.performGlobalAction`/scroll en el nodo).
-- **Escritorio:** volumen maestro y por app (WASAPI `IAudioSessionManager2`; CoreAudio en macOS), brillo por DDC/CI (`dxva2` en Windows; IOAVService en Apple Silicon), lanzador de programas y scripts, historial del portapapeles, visor de QR y atajos globales (`tauri-plugin-global-shortcut`) configurables.
+- **Escritorio:** volumen maestro y por app (WASAPI `IAudioSessionManager2`; CoreAudio en macOS; PipeWire/PulseAudio en Linux), brillo por DDC/CI (`dxva2` en Windows; IOAVService en Apple Silicon; `ddcutil` y `sysfs` en Linux), lanzador de programas y scripts, historial del portapapeles, visor de QR y atajos globales (`tauri-plugin-global-shortcut`) configurables.
 - Todo desbloqueado: no existe ningún flag "pro". Exportar/importar la configuración en JSON (esquema versionado y validado).
 - CA: cada slider responde en menos de 50 ms; una configuración exportada en Android se importa en PC (claves comunes) sin errores.
 
@@ -80,7 +141,7 @@ Decisión del propietario (2026-12-13): no se integra ningún módulo privado en
 - Android: sin *wakelocks* ni sondeos, recomposiciones mínimas (Baseline Profiles); guía por fabricante (Xiaomi, Samsung, OnePlus…) para excluir la app de la optimización de batería; servicio en primer plano solo cuando sea imprescindible.
 - Escritorio: objetivo de < 1 % de CPU en reposo; WebView en pausa con la isla contraída; RAM medida (objetivo < 80 MB contando WebView2, sin verificar).
 - Ocultación automática a pantalla completa (Windows: `SHQueryUserNotificationState`; macOS: espacios en pantalla completa) con una lista de excepciones.
-- Distribución por **GitHub Releases**: APK firmada (flavor `public`), MSIX con certificado de firma, `.dmg` firmado y notarizado (cuenta de Apple Developer de pago, ver Riesgos) y actualizador de Tauri con firma.
+- Distribución por **GitHub Releases**: APK firmada (flavor `public`), MSIX con certificado de firma, `.dmg` firmado y notarizado (cuenta de Apple Developer de pago, ver Riesgos), AppImage y `.deb` para Linux, y actualizador de Tauri con firma.
 - CA: 24 h en reposo con < 1 % de batería atribuible en Android; instaladores firmados que pasan SmartScreen y Gatekeeper.
 
 ### Fase 8 — iOS
@@ -99,6 +160,10 @@ Decisión del propietario (2026-12-13): no se integra ningún módulo privado en
 | Juegos a pantalla completa exclusiva tapan o pierden la isla | Detectarlo y ocultar la isla; ventana sin activación (`WS_EX_NOACTIVATE`) para no robar el foco |
 | El click-through y el *hover* chocan | Hook de ratón limitado al rectángulo de la isla; sin sondeo |
 | Firma y notarización de Apple de pago | Decidir en la Fase 7; mientras tanto, build sin notarizar solo para uso propio |
+| Linux/Wayland no permite ventanas siempre encima ni posición libre; GNOME no admite `layer-shell` | `gtk-layer-shell` donde exista, XWayland como respaldo y limitación documentada en GNOME; sin verificar |
+| Linux: notificaciones ajenas y atajos globales dependen del compositor y del sandbox | D-Bus monitor y portal `GlobalShortcuts`; si no están disponibles, la función se desactiva y se avisa |
+| El editor de eventos (11 animaciones, 5 efectos de icono) puede costar CPU o batería | Efectos solo mientras el evento está visible, sin bucles en reposo y desactivados con «Disminuir animaciones» |
+| Se pide batería de periféricos tipo AirPods | Solo lo que exponga el estándar de Bluetooth; el resto se descarta salvo verificación |
 | WebView2 consume más RAM de la estimada | Medir en la Fase 1; si supera el objetivo, renderizar la isla contraída de forma nativa (Direct2D/Core Animation) |
 
 ## Antes de empezar la Fase 0

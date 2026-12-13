@@ -37,6 +37,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
     companion object {
         const val ACTION_DEMO = "com.islaburbuja.android.DEMO"
         @Volatile var connected = false
+        const val CLOCK_TAB = "pinned:clock"
     }
 
     private val lifecycleRegistry = LifecycleRegistry(this)
@@ -52,13 +53,23 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
     private var config by mutableStateOf(uniffi.isla_core.configDefault())
     private var snapshot by mutableStateOf<uniffi.isla_core.IslandSnapshot?>(null)
     private var shown = false
+    /** Tarjeta de hora y fecha abierta con un toque cuando no hay ningún aviso. */
+    private var idleOpen by mutableStateOf(false)
+    /** Pestaña «Hora» elegida mientras hay avisos (la hora es una pestaña más). */
+    private var clockTab by mutableStateOf(false)
+    private fun showsClockCard() = clockTab || (snapshot?.mode == IslandMode.IDLE && idleOpen)
+    private fun cardMinHeight() = if (config.pinned.calendar && showsClockCard()) CALENDAR_CARD_HEIGHT_DP else 100f
+    private fun idleCardAvailable() = config.pinned.clock || config.pinned.calendar
+    private fun expandedNow() = snapshot?.mode == IslandMode.EXPANDED || (snapshot?.mode == IslandMode.IDLE && idleOpen && idleCardAvailable())
     private lateinit var comidas: ComidasSync
     private val timer = Runnable { updateSnapshot(engine.tick(System.currentTimeMillis().toULong())) }
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == ConfigStore.ACTION_CONFIG_CHANGED) {
                 config = ConfigStore.load(this@IslandOverlayService)
+                engine.setEvents(config.events, System.currentTimeMillis().toULong())
                 updateSnapshot(engine.setBehavior(config.behavior, System.currentTimeMillis().toULong()))
+                lockGuard?.apply()
                 render()
                 placeWindow()
             } else if (intent.action == ACTION_DEMO) {
@@ -96,7 +107,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
         savedStateController.performRestore(null)
         lifecycleRegistry.currentState = Lifecycle.State.CREATED
         config = ConfigStore.load(this)
-        engine = IslandEngine(config.behavior)
+        engine = IslandEngine(config.behavior).also { it.setEvents(config.events, System.currentTimeMillis().toULong()) }
         snapshot = engine.snapshot(System.currentTimeMillis().toULong())
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         comidas = ComidasSync(this) { event -> handler.post { updateSnapshot(engine.pushEvent(event, System.currentTimeMillis().toULong())) } }
@@ -106,25 +117,28 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
             setContent {
                 IslandTheme(config) {
                     val placement = currentPlacement()
-                    val (sizeW, sizeH) = islandSizeDp(placement.widthDp, placement.heightDp, snapshot?.mode == IslandMode.EXPANDED, snapshot?.tabs?.size ?: 0)
+                    val (sizeW, sizeH) = islandSizeDp(placement.widthDp, placement.heightDp, expandedNow(), tabItems().size, utilityItems(config.pinned).isNotEmpty(), cardMinHeight())
                     IslandShape(
                         style = config.android.style,
-                        mode = snapshot?.mode ?: IslandMode.IDLE,
+                        mode = if (expandedNow()) IslandMode.EXPANDED else snapshot?.mode ?: IslandMode.IDLE,
                         motion = config.theme.motion,
                         modifier = ModifierIslandSize(sizeW, sizeH),
-                        title = snapshot?.current?.let { displayTitle(it.event) } ?: "Isla Burbuja",
-                        subtitle = snapshot?.current?.let { displaySubtitle(it.event) }.orEmpty(),
+                        title = snapshot?.current?.takeIf { !clockTab }?.let { displayTitle(it.event) } ?: "Isla Burbuja",
+                        subtitle = snapshot?.current?.takeIf { !clockTab }?.let { displaySubtitle(it.event) }.orEmpty(),
                         onInput = { updateSnapshot(engine.input(it, System.currentTimeMillis().toULong())) },
-                        event = snapshot?.current?.event,
+                        event = snapshot?.current?.takeIf { !clockTab }?.event,
+                        eventLook = snapshot?.current?.takeIf { !clockTab }?.look,
+                        entryKey = snapshot?.current?.updatedMs?.toLong() ?: 0L,
+                        pinned = config.pinned,
                         onMediaAction = { app, action -> IslandNotificationListener.mediaControl(app, action) },
                         onReply = { id, text -> IslandNotificationListener.replyTo(id, text) },
                         onFocusable = ::setFocusable,
                         onGesture = ::performGesture,
                         tabs = tabItems(),
-                        onSelectTab = { updateSnapshot(engine.select(it, System.currentTimeMillis().toULong())) },
+                        onSelectTab = ::selectTab,
                         onUtility = ::performUtility,
                         onCardAction = comidas::action,
-                        onStepTab = { next -> updateSnapshot(engine.input(if (next) UserInput.NEXT else UserInput.PREVIOUS, System.currentTimeMillis().toULong())) },
+                        onStepTab = ::stepTab,
                     )
                 }
             }
@@ -155,7 +169,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
         }
         lifecycleRegistry.currentState = Lifecycle.State.STARTED
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
-        lockGuard = LockScreenGuard(this, composeView).also { it.start() }
+        lockGuard = LockScreenGuard(this, composeView) { config.visibility }.also { it.start() }
         render()
         comidas.restart()
     }
@@ -177,7 +191,9 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
         placeWindow()
     }
 
-    override fun onAccessibilityEvent(event: android.view.accessibility.AccessibilityEvent?) = Unit
+    override fun onAccessibilityEvent(event: android.view.accessibility.AccessibilityEvent?) {
+        if (event?.eventType == android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) lockGuard?.onForeground(event.packageName?.toString())
+    }
     override fun onInterrupt() = Unit
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -195,23 +211,49 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
     }.getOrElse { pkg.substringAfterLast('.') }
 
     /** Pestañas de las fuentes activas, con el nombre legible de cada aplicación. */
-    private fun tabItems(): List<TabItem> = snapshot?.tabs.orEmpty().map { tab ->
-        val label = if ('.' in tab.label) appLabel(tab.label) else tab.label
+    private fun selectTab(id: String) {
+        if (id == CLOCK_TAB) { clockTab = true; render(); return }
+        clockTab = false
+        updateSnapshot(engine.select(id, System.currentTimeMillis().toULong()))
+        render()
+    }
+
+    /** Pasa a la pestaña siguiente o anterior, contando la de la hora. */
+    private fun stepTab(next: Boolean) {
+        val tabs = tabItems()
+        if (tabs.size < 2) return
+        val at = tabs.indexOfFirst { it.selected }.coerceAtLeast(0)
+        selectTab(tabs[(at + if (next) 1 else tabs.size - 1) % tabs.size].id)
+    }
+
+    private fun tabItems(): List<TabItem> = engineTabs().let { base ->
+        if (base.isNotEmpty() && idleCardAvailable()) base + TabItem(CLOCK_TAB, "Hora", "\u23F0", clockTab) else base
+    }
+
+    private fun engineTabs(): List<TabItem> = snapshot?.tabs.orEmpty().map { tab ->
+        val label = (if ('.' in tab.label) appLabel(tab.label) else tab.label).ifBlank { "Aviso" }
         val glyph = when {
             tab.id.startsWith("media:") -> "\u266B"
             tab.slot.name == "CALL" -> "\u260E"
             tab.slot.name == "PROGRESS" -> "\u2193"
             tab.slot.name == "SYSTEM" -> "\u26A1"
-            else -> "\u25CF"
+            else -> ""
         }
-        TabItem(tab.id, label, glyph, tab.selected)
+        TabItem(tab.id, label, glyph, tab.selected && !clockTab)
     }
 
     /** Ejecuta la acción que la configuración asigna al gesto (`tap`, `double_tap`, `swipe_left`…). */
     private fun performGesture(gesture: String) {
+        Haptics.play(this, config.haptics, HapticMoment.GESTURE)
         // Desplegada y con varias pestañas, deslizar a los lados cambia de pestaña.
-        if (snapshot?.mode == IslandMode.EXPANDED && (snapshot?.tabs?.size ?: 0) > 1 && (gesture == "swipe_left" || gesture == "swipe_right")) {
-            updateSnapshot(engine.input(if (gesture == "swipe_left") UserInput.NEXT else UserInput.PREVIOUS, System.currentTimeMillis().toULong()))
+        if (snapshot?.mode == IslandMode.EXPANDED && tabItems().size > 1 && (gesture == "swipe_left" || gesture == "swipe_right")) {
+            stepTab(gesture == "swipe_left")
+            return
+        }
+        if (gesture == "tap" && snapshot?.mode == IslandMode.IDLE && idleCardAvailable()) {
+            idleOpen = !idleOpen
+            Haptics.play(this, config.haptics, if (idleOpen) HapticMoment.OPEN else HapticMoment.CLOSE)
+            render()
             return
         }
         val g = config.android.gestures
@@ -252,6 +294,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
 
     /** Abre la aplicación que originó la tarjeta actual (reproductor o notificación). */
     private fun openOrigin() {
+        if (clockTab) return
         val pkg = when (val event = snapshot?.current?.event) {
             is IslandEvent.Media -> event.app
             is IslandEvent.Notification -> event.app
@@ -263,6 +306,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
 
     /** Un toque o deslizamiento fuera de la isla desplegada la repliega. */
     private fun collapseFromOutside() {
+        if (idleOpen) { idleOpen = false; render() }
         if (snapshot?.mode == IslandMode.EXPANDED) updateSnapshot(engine.input(UserInput.COLLAPSE, System.currentTimeMillis().toULong()))
     }
 
@@ -286,13 +330,13 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
         step.run()
     }
 
-    private fun currentPlacement() = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) config.android.landscape else config.android.portrait
+    private fun currentPlacement() = Profiles.current(this, config)
 
     private fun placeWindow() {
         if (!::layout.isInitialized || !shown) return
         val p = currentPlacement()
         val density = resources.displayMetrics.density
-        val (w, h) = islandSizeDp(p.widthDp, p.heightDp, snapshot?.mode == IslandMode.EXPANDED, snapshot?.tabs?.size ?: 0)
+        val (w, h) = islandSizeDp(p.widthDp, p.heightDp, expandedNow(), tabItems().size, utilityItems(config.pinned).isNotEmpty(), cardMinHeight())
         layout.width = (w * density).toInt().coerceAtLeast(1)
         layout.height = (h * density).toInt().coerceAtLeast(1)
         layout.x = (cutoutCenterX - resources.displayMetrics.widthPixels / 2 + p.offsetXDp * density).toInt()
@@ -316,7 +360,15 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
     }
 
     private fun updateSnapshot(value: uniffi.isla_core.IslandSnapshot) {
+        val before = snapshot?.mode
+        val sameCard = snapshot?.current?.id == value.current?.id
         snapshot = value
+        if (value.mode != IslandMode.EXPANDED || !sameCard) clockTab = false
+        if (value.mode != IslandMode.IDLE) idleOpen = false
+        if (before != null && before != value.mode) {
+            if (value.mode == IslandMode.EXPANDED) Haptics.play(this, config.haptics, HapticMoment.OPEN)
+            else if (before == IslandMode.EXPANDED) Haptics.play(this, config.haptics, HapticMoment.CLOSE)
+        }
         render()
         handler.removeCallbacks(timer)
         value.nextDeadlineMs?.toLong()?.let { deadline ->
@@ -346,6 +398,7 @@ internal fun displayTitle(event: IslandEvent) = when (event) {
     is IslandEvent.Progress -> event.label
     is IslandEvent.Call -> event.caller
     is IslandEvent.Provider -> event.card.title
+    is IslandEvent.System -> systemTitle(event)
     else -> "Isla Burbuja"
 }
 

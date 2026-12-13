@@ -5,8 +5,9 @@
   import { fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
 
+  type EvLook = { color: { source: "system" | "custom"; day_argb: number; night_argb: number }; icon: { style: string; shape: string; effect: string }; entry?: string };
   type Tab = { id: string; slot: string; label: string; selected: boolean };
-  type Snapshot = { mode: "idle" | "mini" | "compact" | "expanded"; tabs: Tab[]; current: { id: string; updated_ms: number; event: Record<string, unknown> } | null; queued: number };
+  type Snapshot = { mode: "idle" | "mini" | "compact" | "expanded"; tabs: Tab[]; current: { id: string; updated_ms: number; event: Record<string, unknown>; look?: EvLook } | null; queued: number };
   let snapshot = $state<Snapshot>({ mode: "idle", tabs: [], current: null, queued: 0 });
   let themeStyle: HTMLStyleElement;
   let icon = $derived(String(snapshot.current?.event.type ?? "media"));
@@ -16,16 +17,45 @@
     usb: ["USB conectado", "USB desconectado"], wifi: ["Wi-Fi conectado", "Wi-Fi desconectado"], location: ["Ubicación en uso", "Ubicación libre"],
     power_saver: ["Ahorro de batería activado", "Ahorro de batería desactivado"], unlock: ["Desbloqueado", "Bloqueado"],
     microphone: ["Micrófono en uso", "Micrófono libre"], camera: ["Cámara en uso", "Cámara libre"],
+    hotspot: ["Punto de acceso activado", "Punto de acceso desactivado"], vpn: ["VPN activada", "VPN desactivada"], headphones: ["Auriculares conectados", "Auriculares desconectados"],
+    sound_mode: ["Modo de sonido", "Modo de sonido"], dnd: ["No molestar activado", "No molestar desactivado"], adaptive_brightness: ["Brillo adaptativo activado", "Brillo adaptativo desactivado"],
+    dark_theme: ["Tema oscuro", "Tema claro"], auto_rotate: ["Giro automático activado", "Giro automático desactivado"],
   };
   let systemTitle = $derived.by(() => {
     const e = snapshot.current?.event;
     if (!e || e.type !== "system") return null;
     const names = systemNames[String(e.kind)] ?? ["Aviso del sistema", "Aviso del sistema"];
-    const text = e.kind === "battery" && typeof e.value === "number" ? `Batería ${Math.round(e.value)} %` : names[e.on ? 0 : 1];
+    const text = e.kind === "battery" && typeof e.value === "number" ? `Batería ${Math.round(e.value)} %` : e.kind === "sound_mode" && e.label ? `Sonido: ${e.label}` : names[e.on ? 0 : 1];
     return text;
   });
   let title = $derived(systemTitle ?? String(snapshot.current?.event.title ?? snapshot.current?.event.label ?? snapshot.current?.event.caller ?? card.title ?? "Isla Burbuja"));
   let subtitle = $derived(icon === "system" ? String(snapshot.current?.event.label ?? "") : String(snapshot.current?.event.artist ?? snapshot.current?.event.body ?? snapshot.current?.event.app ?? card.subtitle ?? card.provider ?? ""));
+  const shapeRadius: Record<string, string> = { squircle: "35%", rounded_square: "22%", square: "4px", circle: "50%", organic: "50% 28% 50% 28%", oval: "999px" };
+  const effectImage: Record<string, string> = {
+    glass: "linear-gradient(135deg, rgba(255,255,255,.45), rgba(255,255,255,.05))",
+    soft_glass: "linear-gradient(135deg, rgba(255,255,255,.22), transparent)",
+    hologram: "linear-gradient(135deg, rgba(0,229,255,.55), rgba(255,77,255,.55), rgba(255,234,0,.55))",
+  };
+  const dark = typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
+  let badgeStyle = $derived.by(() => {
+    const l = snapshot.current?.look;
+    if (!l) return "";
+    const argb = dark ? l.color.night_argb : l.color.day_argb;
+    const hex = l.color.source === "system" ? "var(--ib-color-primary)" : "#" + (argb & 0xffffff).toString(16).padStart(6, "0");
+    const rgb = l.color.source === "system" ? "" : `${(argb >> 16) & 255}, ${(argb >> 8) & 255}, ${argb & 255}`;
+    const tonal = rgb ? `rgba(${rgb}, .22)` : "color-mix(in srgb, var(--ib-color-primary) 22%, transparent)";
+    const filled = l.icon.style === "filled";
+    const bg = filled ? hex : l.icon.style === "tonal" ? tonal : "transparent";
+    const fg = filled ? "var(--ib-color-surface)" : hex;
+    const image = l.icon.effect === "hue" ? `linear-gradient(135deg, ${hex}, color-mix(in srgb, ${hex} 40%, #ff4dff))` : effectImage[l.icon.effect];
+    return `background-color:${bg};${image ? `background-image:${image};` : ""}color:${fg};border-radius:${shapeRadius[l.icon.shape] ?? "35%"};padding:2px 7px;`;
+  });
+  let entryName = $derived(snapshot.current?.look?.entry ?? "none");
+  let entryColor = $derived.by(() => {
+    const c = snapshot.current?.look?.color;
+    if (!c || c.source === "system") return "var(--ib-color-primary)";
+    return "#" + ((dark ? c.night_argb : c.day_argb) & 0xffffff).toString(16).padStart(6, "0");
+  });
   let progress = $derived(Number(snapshot.current?.event.fraction ?? 0));
   let artworks = $state<Record<string, string | null>>({});
   let now = $state(Date.now());
@@ -79,7 +109,7 @@
   type Config = { desktop: { shortcuts: Record<string, string> } } & Record<string, unknown>;
   let cfg = $state<Config | null>(null);
   let capturing = $state<string | null>(null);
-  const shortcutRows = [["controls", "Controles"], ["launcher", "Lanzador"], ["clipboard", "Portapapeles"], ["settings", "Ajustes"]] as const;
+  const shortcutRows = [["controls", "Controles"], ["launcher", "Lanzador"], ["clipboard", "Portapapeles"], ["settings", "Ajustes"], ["clock", "Hora y fecha"]] as const;
   $effect(() => { if (settings) { toolMessage = ""; capturing = null; void invoke<Config>("get_config").then((value) => cfg = value).catch(() => {}); } });
   const keyNames: Record<string, string> = { Escape: "", Backquote: "`", Minus: "-", Equal: "=", Comma: ",", Period: ".", Slash: "/" };
   async function captureShortcut(event: KeyboardEvent, name: string) {
@@ -94,6 +124,11 @@
     const next = { ...cfg, desktop: { ...cfg.desktop, shortcuts: { ...cfg.desktop.shortcuts, [name]: [...mods, key].join("+") } } };
     capturing = null;
     try { cfg = await invoke<Config>("set_config", { config: next }); toolMessage = "Atajo guardado"; } catch (error) { toolMessage = String(error); }
+  }
+  let offset = $state<[number, number]>([0, 0]);
+  $effect(() => { if (settings) void invoke<[number, number]>("get_island_offset").then((value) => offset = value).catch(() => {}); });
+  async function moveIsland(dx: number, dy: number) {
+    try { offset = await invoke<[number, number]>("set_island_offset", { x: offset[0] + dx, y: offset[1] + dy }); toolMessage = "Posición guardada para este monitor"; } catch (error) { toolMessage = String(error); }
   }
   async function exportConfig() {
     try { toolMessage = (await invoke<boolean>("export_config")) ? "Configuración exportada" : ""; } catch (error) { toolMessage = String(error); }
@@ -129,6 +164,105 @@
   // Comidas: tarjetas con acciones y panel de conexión.
   let comidasCard = $derived(icon === "provider" && card.provider === "comidas");
   let comidasSetup = $derived(icon === "provider" && card.provider === "comidas_setup");
+  let lookSetup = $derived(icon === "provider" && card.provider === "look_setup");
+  type DayNight = { source: "system" | "custom"; day_argb: number; night_argb: number };
+  type Look = {
+    appearance: { background: DayNight; border: { enabled: boolean }; shadow: { enabled: boolean }; glow: { enabled: boolean } };
+    animation: { expansion: "fruit" | "robot"; bounce: "none" | "normal" | "high" | "max"; duration_percent: number; reduce: boolean };
+  };
+  const bounceLevels = ["none", "normal", "high", "max"] as const;
+  const bounceLabels = { none: "Ninguno", normal: "Normal", high: "Alto", max: "Máx." };
+  let look = $state<(Look & Record<string, unknown>) | null>(null);
+  $effect(() => { if (lookSetup) { toolMessage = ""; void invoke<Config>("get_config").then((value) => look = value as unknown as Look & Record<string, unknown>).catch(() => {}); } });
+  async function saveLook(change: (value: Look) => void) {
+    if (!look) return;
+    const next = structuredClone($state.snapshot(look)) as Look & Record<string, unknown>;
+    change(next);
+    try { look = (await invoke("set_config", { config: next })) as Look & Record<string, unknown>; toolMessage = ""; } catch (error) { toolMessage = String(error); }
+  }
+  // Editor de eventos: 4 pestañas (contenido, icono, color, entrada).
+  // Hora y fecha: tarjeta propia (atajo) y hora fija en la cápsula en reposo, según «Siempre visible».
+  type Pinned = { clock: boolean; calendar: boolean; torch: boolean; qr: boolean; controls: boolean; launcher: boolean };
+  let pinned = $state<Pinned>({ clock: false, calendar: false, torch: true, qr: true, controls: true, launcher: true });
+  let clockCard = $derived(icon === "provider" && card.provider === "clock");
+  let pinnedSetup = $derived(icon === "provider" && card.provider === "pinned_setup");
+  let pinnedCfg = $state<(Record<string, unknown> & { pinned: Pinned }) | null>(null);
+  let minute = $state(new Date());
+  let timeText = $derived(minute.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" }));
+  let dateText = $derived((() => { const t = minute.toLocaleDateString("es", { weekday: "long", day: "numeric", month: "long" }); return t.charAt(0).toLocaleUpperCase("es") + t.slice(1); })());
+  // Un solo aviso por minuto, alineado con el reloj; solo mientras se ve la hora.
+  $effect(() => {
+    if (!pinned.clock && !clockCard) return;
+    minute = new Date();
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => { minute = new Date(); timer = setTimeout(tick, 60000 - (Date.now() % 60000) + 50); };
+    timer = setTimeout(tick, 60000 - (Date.now() % 60000) + 50);
+    return () => clearTimeout(timer);
+  });
+  function loadPinned() { void invoke<Config>("get_config").then((value) => { pinnedCfg = value as unknown as typeof pinnedCfg; pinned = (value as unknown as { pinned: Pinned }).pinned ?? pinned; }).catch(() => {}); }
+  onMount(loadPinned);
+  $effect(() => { if (pinnedSetup) { toolMessage = ""; loadPinned(); } });
+  async function savePinned(change: (value: Pinned) => void) {
+    if (!pinnedCfg) return;
+    const next = structuredClone($state.snapshot(pinnedCfg)) as NonNullable<typeof pinnedCfg>;
+    change(next.pinned);
+    try { pinnedCfg = (await invoke("set_config", { config: next })) as typeof pinnedCfg; pinned = pinnedCfg!.pinned; toolMessage = ""; } catch (error) { toolMessage = String(error); }
+  }
+  // Calendario del mes: huecos hasta el primer día (semana desde el lunes) y los días.
+  let calendarCells = $derived.by(() => {
+    const first = new Date(minute.getFullYear(), minute.getMonth(), 1);
+    const days = new Date(minute.getFullYear(), minute.getMonth() + 1, 0).getDate();
+    return [...Array((first.getDay() + 6) % 7).fill(0), ...Array.from({ length: days }, (_, i) => i + 1)];
+  });
+  let eventsSetup = $derived(icon === "provider" && card.provider === "events_setup");
+  type EvColor = { source: "system" | "custom"; day_argb: number; night_argb: number };
+  type Ev = {
+    kind: string; enabled: boolean; side: "left" | "right"; threshold_percent: number | null;
+    content: { variant: number; animation: string; speed_percent: number };
+    icon: { style: string; shape: string; effect: string };
+    color: EvColor; entry: string;
+  };
+  const opt = (pairs: [string, string][]) => pairs;
+  const evLabels: Record<string, string> = {
+    charge_started: "Carga iniciada", charge_stopped: "Carga detenida", battery_low: "Batería baja",
+    power_saver_on: "Ahorro de energía activado", power_saver_off: "Ahorro de energía desactivado",
+    wifi_connected: "Wi-Fi conectado", wifi_disconnected: "Wi-Fi desconectado",
+    hotspot_on: "Punto de acceso activado", hotspot_off: "Punto de acceso desactivado",
+    vpn_on: "VPN activada", vpn_off: "VPN desactivada", bluetooth_on: "Bluetooth activado", bluetooth_off: "Bluetooth desactivado",
+    headphones_connected: "Auriculares conectados", headphones_disconnected: "Auriculares desconectados",
+    location_on: "Ubicación activada", location_off: "Ubicación desactivada", device_unlocked: "Dispositivo desbloqueado",
+    sound_mode_changed: "Modo de sonido", dnd_on: "No molestar activado", dnd_off: "No molestar desactivado",
+    adaptive_brightness_on: "Brillo adaptativo activado", adaptive_brightness_off: "Brillo adaptativo desactivado",
+    dark_theme_changed: "Tema oscuro", auto_rotate_on: "Giro automático activado", auto_rotate_off: "Giro automático desactivado",
+    usb_connected: "USB conectado", usb_disconnected: "USB desconectado", peripheral_battery: "Batería de periféricos",
+    microphone_in_use: "Micrófono en uso", camera_in_use: "Cámara en uso",
+  };
+  const contentAnims = opt([["fixed", "Fijo"], ["motion", "Movimiento"], ["struck", "Percusión"]]);
+  const iconStyles = opt([["filled", "Relleno"], ["tonal", "Tonal"], ["simple", "Simple"]]);
+  const iconShapes = opt([["squircle", "Squircle"], ["rounded_square", "Cuadrado redondeado"], ["square", "Cuadrado"], ["circle", "Círculo"], ["organic", "Orgánica"], ["oval", "Óvalo"]]);
+  const iconEffects = opt([["normal", "Normal"], ["glass", "Cristal"], ["soft_glass", "Cristal suave"], ["hue", "Tono"], ["hologram", "Holograma"]]);
+  const entryAnims = opt([["none", "Ninguna"], ["sparks", "Chispas"], ["radar", "Radar"], ["ripple", "Ondas"], ["halo", "Halo"], ["pixels", "Píxeles"], ["glyph", "Glifos"], ["vice", "Vice"], ["gemini", "Géminis"], ["halftone", "Semitono"], ["outline", "Contorno"]]);
+  const evTabs = ["Contenido", "Icono", "Color", "Entrada"];
+  let evCfg = $state<(Record<string, unknown> & { events: Ev[] }) | null>(null);
+  let evKind = $state("charge_started");
+  let evTab = $state(0);
+  let ev = $derived(evCfg?.events.find((e) => e.kind === evKind) ?? null);
+  $effect(() => { if (eventsSetup) { toolMessage = ""; void invoke<Config>("get_config").then((value) => evCfg = value as unknown as typeof evCfg).catch(() => {}); } });
+  async function saveEvent(change: (value: Ev) => void) {
+    if (!evCfg) return;
+    const next = structuredClone($state.snapshot(evCfg)) as NonNullable<typeof evCfg>;
+    const target = next.events.find((e) => e.kind === evKind);
+    if (!target) return;
+    change(target);
+    try { evCfg = (await invoke("set_config", { config: next })) as typeof evCfg; toolMessage = ""; } catch (error) { toolMessage = String(error); }
+  }
+  async function previewEvent() {
+    if (!ev) return;
+    if (!ev.enabled) { toolMessage = "Activa el evento para verlo"; return; }
+    try { await invoke("preview_event", { kind: evKind }); toolMessage = "Evento mostrado: pulsa su pestaña si no lo ves"; } catch (error) { toolMessage = String(error); }
+  }
+  const argbToHex = (argb: number) => "#" + (argb & 0xffffff).toString(16).padStart(6, "0");
+  const hexToArgb = (hex: string, previous: number) => (((previous >>> 24) || 0xff) * 0x1000000 + parseInt(hex.slice(1), 16)) >>> 0;
   type ComidasSettings = { enabled: boolean; url: string; key: string; app_url: string };
   type ComidasStatus = { settings: ComidasSettings; signed_in: boolean; email: string; message: string };
   let cs = $state<ComidasStatus | null>(null);
@@ -236,10 +370,10 @@
 <svelte:head><title>Isla Burbuja</title></svelte:head>
 
 <div class="island" class:expanded={snapshot.mode === "expanded"} class:compact={snapshot.mode === "compact"} class:mini={snapshot.mode === "mini"} onmouseenter={() => send("hover_enter")} onmouseleave={() => send("hover_leave")} onclick={tapIsland} onkeydown={(event) => event.key === "Enter" && tapIsland()} tabindex="0" role="button" aria-label="Isla Burbuja" aria-live="polite">
-  <div class="capsule" aria-hidden="true"><span></span></div>
+  <div class="capsule" aria-hidden="true">{#if pinned.clock}<em class="clock">{timeText}</em>{:else}<span></span>{/if}</div>
   {#if snapshot.mode === "mini"}<div class="indicator" aria-label="Hay contenido activo"></div>{/if}
   {#if snapshot.current && snapshot.mode === "compact"}
-    <div class="compact-content"><span class="icon">{icon === "media" ? "♫" : icon === "call" ? "☎" : "●"}</span><span>{title}</span></div>
+    <div class="compact-content"><span class="icon" style={badgeStyle}>{icon === "media" ? "♫" : icon === "call" ? "☎" : "●"}</span><span>{title}</span>{#if entryName !== "none"}{#key snapshot.current?.updated_ms}<span class="entry entry-{entryName}" style="--entry-color:{entryColor}" aria-hidden="true"></span>{/key}{/if}</div>
   {/if}
   {#if snapshot.current && snapshot.mode === "expanded"}
     <section class="card" class:media={media !== null}>
@@ -294,8 +428,108 @@
             <div class="tool-row"><span class="app-name">{label}</span>
               <button class="tool-main" onclick={() => { capturing = name; toolMessage = ""; }} onkeydown={(e) => capturing === name && void captureShortcut(e, name)} onblur={() => { if (capturing === name) capturing = null; }}>{capturing === name ? "Pulsa el atajo… (Esc cancela)" : (cfg?.desktop.shortcuts[name] ?? "…")}</button></div>
           {/each}
+          <div class="tool-row"><span class="app-name">Posición {offset[0]}, {offset[1]}</span>
+            <button class="tool-main" onclick={() => moveIsland(-4, 0)}>◀</button><button class="tool-main" onclick={() => moveIsland(4, 0)}>▶</button><button class="tool-main" onclick={() => moveIsland(0, -4)}>▲</button><button class="tool-main" onclick={() => moveIsland(0, 4)}>▼</button></div>
+          <div class="tool-row"><button class="tool-main" onclick={() => invoke("open_panel", { id: "look_setup", title: "Apariencia" })}>Apariencia y animaciones…</button></div>
+          <div class="tool-row"><button class="tool-main" onclick={() => invoke("open_panel", { id: "events_setup", title: "Eventos" })}>Eventos…</button></div>
+          <div class="tool-row"><button class="tool-main" onclick={() => invoke("open_panel", { id: "pinned_setup", title: "Siempre visible" })}>Siempre visible…</button></div>
           <div class="tool-row"><button class="tool-main" onclick={() => invoke("open_panel", { id: "comidas_setup", title: "Comidas" })}>Comidas…</button></div>
           <div class="tool-row"><button class="tool-main" onclick={exportConfig}>Exportar configuración</button><button class="tool-main" onclick={importConfig}>Importar</button></div>
+          {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
+        </div>
+      {:else if clockCard}
+        <div class="content clock-row">
+          <div class="clock-text"><h1>{timeText}</h1><p class="subtitle">{dateText}</p></div>
+          {#if pinned.calendar}
+            <div class="cal" aria-label="Calendario del mes">
+              {#each ["L", "M", "X", "J", "V", "S", "D"] as d}<span class="head">{d}</span>{/each}
+              {#each calendarCells as day}<span class:today={day === minute.getDate()}>{day || ""}</span>{/each}
+            </div>
+          {/if}
+        </div>
+      {:else if pinnedSetup}
+        <div class="content tool" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="presentation">
+          {#if pinnedCfg}
+            <div class="tool-row"><span class="app-name">Hora en la cápsula</span><button class="tool-main" onclick={() => savePinned((v) => v.clock = !v.clock)}>{pinnedCfg.pinned.clock ? "Sí" : "No"}</button></div>
+            <div class="tool-row"><span class="app-name">Calendario del mes</span><button class="tool-main" onclick={() => savePinned((v) => v.calendar = !v.calendar)}>{pinnedCfg.pinned.calendar ? "Sí" : "No"}</button></div>
+            <span class="na">La tarjeta de hora y fecha se abre con su atajo (Ctrl+Alt+H).</span>
+          {/if}
+          {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
+        </div>
+      {:else if lookSetup}
+        <div class="content tool" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="presentation">
+          {#if look}
+            <div class="tool-row"><span class="app-name">Fondo</span>
+              <button class="tool-main" onclick={() => saveLook((v) => v.appearance.background.source = v.appearance.background.source === "system" ? "custom" : "system")}>{look.appearance.background.source === "system" ? "Del tema" : "Propio"}</button>
+              {#if look.appearance.background.source === "custom"}
+                <input type="color" aria-label="Color de día" value={argbToHex(look.appearance.background.day_argb)} onchange={(e) => saveLook((v) => v.appearance.background.day_argb = hexToArgb(e.currentTarget.value, v.appearance.background.day_argb))} />
+                <input type="color" aria-label="Color de noche" value={argbToHex(look.appearance.background.night_argb)} onchange={(e) => saveLook((v) => v.appearance.background.night_argb = hexToArgb(e.currentTarget.value, v.appearance.background.night_argb))} />
+              {/if}</div>
+            <div class="tool-row">
+              <button class="tool-main" onclick={() => saveLook((v) => v.appearance.border.enabled = !v.appearance.border.enabled)}>Borde: {look.appearance.border.enabled ? "sí" : "no"}</button>
+              <button class="tool-main" onclick={() => saveLook((v) => v.appearance.shadow.enabled = !v.appearance.shadow.enabled)}>Sombra: {look.appearance.shadow.enabled ? "sí" : "no"}</button>
+              <button class="tool-main" onclick={() => saveLook((v) => v.appearance.glow.enabled = !v.appearance.glow.enabled)}>Glow: {look.appearance.glow.enabled ? "sí" : "no"}</button></div>
+            <div class="tool-row"><span class="app-name">Expansión</span>
+              <button class="tool-main" onclick={() => saveLook((v) => v.animation.expansion = v.animation.expansion === "fruit" ? "robot" : "fruit")}>{look.animation.expansion === "fruit" ? "Como una fruta" : "Como un robot"}</button></div>
+            <div class="tool-row"><span class="app-name">Rebote</span>
+              <button class="tool-main" onclick={() => saveLook((v) => v.animation.bounce = bounceLevels[(bounceLevels.indexOf(v.animation.bounce) + 1) % bounceLevels.length])}>{bounceLabels[look.animation.bounce]}</button></div>
+            <div class="tool-row"><span class="app-name">Duración {look.animation.duration_percent}%</span>
+              <button class="tool-main" onclick={() => saveLook((v) => v.animation.duration_percent = Math.max(25, v.animation.duration_percent - 10))}>−</button>
+              <button class="tool-main" onclick={() => saveLook((v) => v.animation.duration_percent = Math.min(300, v.animation.duration_percent + 10))}>+</button></div>
+            <div class="tool-row"><button class="tool-main" onclick={() => saveLook((v) => v.animation.reduce = !v.animation.reduce)}>Disminuir animaciones: {look.animation.reduce ? "sí" : "no"}</button></div>
+          {/if}
+          {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
+        </div>
+      {:else if eventsSetup}
+        <div class="content tool" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="presentation">
+          {#if evCfg}
+            <div class="tool-row">
+              <select class="tool-main" aria-label="Evento" bind:value={evKind}>
+                {#each evCfg.events as e (e.kind)}<option value={e.kind}>{evLabels[e.kind] ?? e.kind}{e.enabled ? "" : " (desactivado)"}</option>{/each}
+              </select>
+              {#if ev}<button class="tool-main" onclick={() => saveEvent((v) => v.enabled = !v.enabled)}>{ev.enabled ? "Activado" : "Desactivado"}</button>{/if}
+              {#if ev}<button class="tool-main" onclick={previewEvent}>Animar</button>{/if}
+            </div>
+            <div class="tool-row">
+              {#each evTabs as t, i}<button class="tool-main" aria-pressed={evTab === i} onclick={() => evTab = i}>{evTab === i ? "● " : ""}{t}</button>{/each}
+            </div>
+            {#if ev}
+              {#if evTab === 0}
+                <div class="tool-row"><span class="app-name">Lado</span>
+                  <button class="tool-main" onclick={() => saveEvent((v) => v.side = v.side === "left" ? "right" : "left")}>{ev.side === "left" ? "Izquierda" : "Derecha"}</button></div>
+                <div class="tool-row"><span class="app-name">Variante {ev.content.variant}</span>
+                  <button class="tool-main" onclick={() => saveEvent((v) => v.content.variant = Math.max(0, v.content.variant - 1))}>−</button>
+                  <button class="tool-main" onclick={() => saveEvent((v) => v.content.variant = Math.min(15, v.content.variant + 1))}>+</button></div>
+                <div class="tool-row"><span class="app-name">Movimiento</span>
+                  <select class="tool-main" aria-label="Movimiento" value={ev.content.animation} onchange={(e) => saveEvent((v) => v.content.animation = e.currentTarget.value)}>{#each contentAnims as [k, l]}<option value={k}>{l}</option>{/each}</select></div>
+                <div class="tool-row"><span class="app-name">Velocidad {ev.content.speed_percent}%</span>
+                  <button class="tool-main" onclick={() => saveEvent((v) => v.content.speed_percent = Math.max(25, v.content.speed_percent - 25))}>−</button>
+                  <button class="tool-main" onclick={() => saveEvent((v) => v.content.speed_percent = Math.min(300, v.content.speed_percent + 25))}>+</button></div>
+                {#if ev.kind === "battery_low"}
+                  <div class="tool-row"><span class="app-name">Aviso al {ev.threshold_percent ?? 5}%</span>
+                    <button class="tool-main" onclick={() => saveEvent((v) => v.threshold_percent = Math.max(1, (v.threshold_percent ?? 5) - 1))}>−</button>
+                    <button class="tool-main" onclick={() => saveEvent((v) => v.threshold_percent = Math.min(100, (v.threshold_percent ?? 5) + 1))}>+</button></div>
+                {/if}
+              {:else if evTab === 1}
+                <div class="tool-row"><span class="app-name">Estilo</span>
+                  <select class="tool-main" aria-label="Estilo" value={ev.icon.style} onchange={(e) => saveEvent((v) => v.icon.style = e.currentTarget.value)}>{#each iconStyles as [k, l]}<option value={k}>{l}</option>{/each}</select></div>
+                <div class="tool-row"><span class="app-name">Forma</span>
+                  <select class="tool-main" aria-label="Forma" value={ev.icon.shape} onchange={(e) => saveEvent((v) => v.icon.shape = e.currentTarget.value)}>{#each iconShapes as [k, l]}<option value={k}>{l}</option>{/each}</select></div>
+                <div class="tool-row"><span class="app-name">Efecto</span>
+                  <select class="tool-main" aria-label="Efecto" value={ev.icon.effect} onchange={(e) => saveEvent((v) => v.icon.effect = e.currentTarget.value)}>{#each iconEffects as [k, l]}<option value={k}>{l}</option>{/each}</select></div>
+              {:else if evTab === 2}
+                <div class="tool-row"><span class="app-name">Color</span>
+                  <button class="tool-main" onclick={() => saveEvent((v) => v.color.source = v.color.source === "system" ? "custom" : "system")}>{ev.color.source === "system" ? "Del tema" : "Propio"}</button>
+                  {#if ev.color.source === "custom"}
+                    <input type="color" aria-label="Color de día" value={argbToHex(ev.color.day_argb)} onchange={(e) => saveEvent((v) => v.color.day_argb = hexToArgb(e.currentTarget.value, v.color.day_argb))} />
+                    <input type="color" aria-label="Color de noche" value={argbToHex(ev.color.night_argb)} onchange={(e) => saveEvent((v) => v.color.night_argb = hexToArgb(e.currentTarget.value, v.color.night_argb))} />
+                  {/if}</div>
+              {:else}
+                <div class="tool-row"><span class="app-name">Al dispararse</span>
+                  <select class="tool-main" aria-label="Animación de entrada" value={ev.entry} onchange={(e) => saveEvent((v) => v.entry = e.currentTarget.value)}>{#each entryAnims as [k, l]}<option value={k}>{l}</option>{/each}</select></div>
+              {/if}
+            {/if}
+          {/if}
           {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
         </div>
       {:else if comidasSetup}
@@ -376,14 +610,42 @@
   :global(html, body) { width: 420px; height: 200px; margin: 0; overflow: hidden; background: transparent !important; color: var(--ib-color-on-surface); font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
   :global(body) { user-select: none; }
   .island { position: relative; width: 420px; height: 200px; margin: 0 auto; display: flex; justify-content: center; align-items: flex-start; contain: layout paint; }
-  .capsule { pointer-events: none; position: absolute; z-index: 2; top: 0; width: 180px; height: 36px; border-radius: 0 0 20px 20px; background: var(--ib-color-surface-container-highest); transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
+  .capsule { pointer-events: none; position: absolute; z-index: 2; top: 0; width: 180px; height: 36px; border-radius: 0 0 20px 20px; background: var(--ib-bg, var(--ib-color-surface-container-highest)); box-shadow: var(--ib-box-shadow, none); transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
+  .content.clock-row { flex-direction: row; align-items: center; gap: 14px; }
+  .clock-text { flex: 1; min-width: 0; }
+  .cal { display: grid; grid-template-columns: repeat(7, 20px); grid-auto-rows: 15px; font-size: 10px; line-height: 15px; text-align: center; }
+  .cal .head { color: var(--ib-color-on-surface-variant); }
+  .cal .today { border-radius: 50%; background: var(--ib-color-primary); color: var(--ib-color-surface); }
+  .capsule .clock { display: block; font-style: normal; font-size: 13px; line-height: 36px; text-align: center; color: var(--ib-color-on-surface); }
   .capsule span { display: block; width: 32px; height: 4px; margin: 8px auto; border-radius: 10px; background: var(--ib-color-primary); }
-  .card { position: absolute; top: 0; left: 10px; width: 400px; height: 180px; display: flex; align-items: center; gap: 18px; padding: 52px 44px 16px; background: var(--ib-color-surface-container); border: 1px solid var(--ib-color-outline-variant); border-radius: 0 0 28px 28px; box-shadow: 0 16px 38px color-mix(in srgb, var(--ib-color-shadow) 30%, transparent); opacity: 0; transform: translateY(-12px) scale(.96); transform-origin: top center; transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
+  .card { position: absolute; top: 0; left: 10px; width: 400px; height: 180px; display: flex; align-items: center; gap: 18px; padding: 52px 44px 16px; background: var(--ib-bg, var(--ib-color-surface-container)); border: var(--ib-border-width, 1px) solid var(--ib-border-color, var(--ib-color-outline-variant)); border-radius: 0 0 28px 28px; box-shadow: var(--ib-box-shadow, 0 16px 38px color-mix(in srgb, var(--ib-color-shadow) 30%, transparent)); opacity: 0; transform: translateY(-12px) scale(.96); transform-origin: top center; transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
   .expanded .card { opacity: 1; transform: translateY(0) scale(1); }
   .expanded .capsule { opacity: 0; transform: translateY(-8px); }
   .compact .capsule, .mini .capsule { opacity: 0; transform: translateY(-8px); }
-  .compact-content { display: flex; align-items: center; gap: 10px; max-width: 290px; margin-top: 6px; padding: 9px 18px; border-radius: 0 0 18px 18px; background: var(--ib-color-surface-container); color: var(--ib-color-on-surface); }
-  .compact-content > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .compact-content { display: flex; align-items: center; gap: 10px; max-width: 290px; margin-top: 6px; padding: 9px 18px; border-radius: 0 0 18px 18px; background: var(--ib-bg, var(--ib-color-surface-container)); box-shadow: var(--ib-box-shadow, none); color: var(--ib-color-on-surface); }
+  .compact-content { position: relative; }
+  .entry { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; animation-duration: 700ms; animation-fill-mode: forwards; animation-timing-function: ease-out; }
+  .entry-sparks { background: radial-gradient(circle, var(--entry-color) 0 2px, transparent 3px) 0 0 / 22px 22px; animation-name: entry-burst; }
+  .entry-radar { background: conic-gradient(from 0deg, transparent 0 75%, var(--entry-color)); animation-name: entry-spin; animation-timing-function: linear; }
+  .entry-ripple::before, .entry-ripple::after { content: ""; position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; margin: -10px; border: 2px solid var(--entry-color); border-radius: 50%; animation: entry-ring 700ms ease-out forwards; }
+  .entry-ripple::after { animation-delay: 140ms; opacity: 0; }
+  .entry-halo { background: radial-gradient(circle, var(--entry-color), transparent 70%); animation-name: entry-pulse; }
+  .entry-pixels { background: repeating-conic-gradient(var(--entry-color) 0 25%, transparent 0 50%) 0 0 / 10px 10px; animation-name: entry-fade; animation-timing-function: steps(6); }
+  .entry-glyph::before { content: "●"; position: absolute; left: 50%; top: 50%; color: var(--entry-color); font-size: 20px; transform: translate(-50%, -50%); animation: entry-glyph 700ms ease-out forwards; }
+  .entry-vice { background: linear-gradient(110deg, transparent 20%, #ff2ea6 40%, #00e5ff 60%, transparent 80%) -100% 0 / 300% 100%; animation-name: entry-sweep; }
+  .entry-gemini { background: linear-gradient(110deg, transparent 15%, #4285f4 35%, #9b72cb 55%, #d96570 75%, transparent 90%) -100% 0 / 300% 100%; animation-name: entry-sweep; }
+  .entry-halftone { background: radial-gradient(circle, var(--entry-color) 0 30%, transparent 32%) 0 0 / 12px 12px; animation-name: entry-burst; }
+  .entry-outline { box-shadow: inset 0 0 0 4px var(--entry-color); animation-name: entry-outline; }
+  @keyframes entry-burst { from { transform: scale(0.3); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
+  @keyframes entry-spin { from { transform: rotate(0deg); opacity: 0.9; } to { transform: rotate(360deg); opacity: 0; } }
+  @keyframes entry-ring { from { transform: scale(0.2); opacity: 0.9; } to { transform: scale(12); opacity: 0; } }
+  @keyframes entry-pulse { 0% { opacity: 0; transform: scale(0.6); } 40% { opacity: 0.8; } 100% { opacity: 0; transform: scale(1.3); } }
+  @keyframes entry-fade { from { opacity: 0.8; } to { opacity: 0; } }
+  @keyframes entry-glyph { from { transform: translate(-50%, -50%) scale(1); opacity: 1; } to { transform: translate(-50%, -50%) scale(6); opacity: 0; } }
+  @keyframes entry-sweep { from { background-position: 100% 0; opacity: 0.9; } to { background-position: -100% 0; opacity: 0; } }
+  @keyframes entry-outline { from { opacity: 1; box-shadow: inset 0 0 0 6px var(--entry-color); } to { opacity: 0; box-shadow: inset 0 0 0 0 var(--entry-color); } }
+  @media (prefers-reduced-motion: reduce) { .entry { display: none; } }
+  .compact-content > span:not(.entry):not(.icon) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .indicator { pointer-events: none; position: absolute; top: 8px; width: 36px; height: 8px; border-radius: 9px; background: var(--ib-color-primary); }
   .icon { width: 28px; height: 28px; flex: 0 0 auto; display: grid; place-items: center; color: var(--ib-color-on-primary-container); background: var(--ib-color-primary-container); border-radius: 50%; }
   .large { width: 64px; height: 64px; font-size: 30px; border-radius: 18px; }

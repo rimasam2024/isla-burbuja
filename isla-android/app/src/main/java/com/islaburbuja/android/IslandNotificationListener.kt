@@ -107,9 +107,15 @@ class IslandNotificationListener : NotificationListenerService() {
         // Las notificaciones de reproductores (Spotify, YouTube…) ya llegan como sesión multimedia.
         if (extras.containsKey(Notification.EXTRA_MEDIA_SESSION) || n.category == Notification.CATEGORY_TRANSPORT) return
         val progress = extras.getInt(Notification.EXTRA_PROGRESS, -1)
-        if (progress >= 0) {
-            val max = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
-            emit("progress", "id" to sbn.key, "title" to title.ifBlank { body }, "fraction" to if (max > 0) progress.toFloat() / max else 0f, "done" to (max > 0 && progress >= max))
+        val max = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
+        // Un progreso indeterminado (o sin máximo) no tiene porcentaje: se ignora en vez de enseñar «0 %».
+        val determinate = progress >= 0 && max > 0 && !extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
+        if (progress >= 0 && !determinate) return
+        if (determinate) {
+            val label = title.ifBlank { body }.ifBlank {
+                runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString() }.getOrDefault(sbn.packageName)
+            }
+            emit("progress", "id" to sbn.key, "title" to label, "fraction" to progress.toFloat() / max, "done" to (progress >= max))
         } else {
             val reply = n.actions.orEmpty().firstNotNullOfOrNull { action ->
                 val input = action.remoteInputs.orEmpty().firstOrNull { it.allowFreeFormInput }

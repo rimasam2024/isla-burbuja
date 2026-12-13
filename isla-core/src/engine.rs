@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::BehaviorConfig;
 use crate::protocol::{CallState, IslandEvent, Priority, SystemKind};
+use crate::schema::{system_event_allowed, system_event_config, EventConfig};
 
 /// Modo visual de la isla, de menor a mayor tamaño.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Enum)]
@@ -71,6 +72,9 @@ pub struct DisplayItem {
     pub updated_ms: u64,
     pub expires_at_ms: Option<u64>,
     pub event: IslandEvent,
+    /// Aspecto configurado del evento del sistema (color, icono…), si lo hay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<EventConfig>,
 }
 
 /// Pestaña de una tarjeta activa (una por fuente: Spotify, micrófono, VLC…).
@@ -106,6 +110,8 @@ pub struct Engine {
     /// Tarjeta elegida a mano con las flechas; se suelta si llega contenido nuevo.
     pinned_id: Option<String>,
     mode_since_ms: u64,
+    /// Eventos configurados; vacío = sin filtro (todo se muestra).
+    events: Vec<EventConfig>,
 }
 
 impl Engine {
@@ -117,7 +123,17 @@ impl Engine {
             current_id: None,
             pinned_id: None,
             mode_since_ms: 0,
+            events: Vec::new(),
         }
+    }
+
+    /// Fija los eventos configurados; se aplican a los eventos que lleguen a partir de ahora.
+    pub fn set_events(&mut self, events: Vec<EventConfig>, now_ms: u64) -> IslandSnapshot {
+        self.events = events;
+        for item in &mut self.items {
+            item.look = Self::look_for(&self.events, &item.event);
+        }
+        self.snapshot(now_ms)
     }
 
     pub fn set_behavior(&mut self, behavior: BehaviorConfig, now_ms: u64) -> IslandSnapshot {
@@ -338,6 +354,15 @@ impl Engine {
             .retain(|item| item.expires_at_ms.is_none_or(|t| t > now_ms));
     }
 
+    fn look_for(events: &[EventConfig], event: &IslandEvent) -> Option<EventConfig> {
+        match event {
+            IslandEvent::System { kind, on, .. } => {
+                system_event_config(events, *kind, *on).cloned()
+            }
+            _ => None,
+        }
+    }
+
     fn remove_where(&mut self, pred: impl Fn(&DisplayItem) -> bool) {
         self.items.retain(|item| !pred(item));
     }
@@ -401,12 +426,18 @@ impl Engine {
                 }
                 (key, id.clone(), Slot::Call, Priority::Critical, None)
             }
-            IslandEvent::System { kind, on, .. } => {
+            IslandEvent::System {
+                kind, on, value, ..
+            } => {
                 let name = serde_json::to_value(kind)
                     .ok()
                     .and_then(|v| v.as_str().map(str::to_owned))
                     .unwrap_or_default();
                 let key = format!("system:{name}");
+                if !system_event_allowed(&self.events, *kind, *on, *value) {
+                    self.remove_where(|item| item.id == key);
+                    return;
+                }
                 // Micrófono y cámara siguen en uso hasta que se liberan: su pestaña
                 // no caduca y desaparece cuando dejan de usarse.
                 let sticky = matches!(kind, SystemKind::Microphone | SystemKind::Camera);
@@ -443,6 +474,7 @@ impl Engine {
                 return;
             }
         };
+        let look = Self::look_for(&self.events, &event);
         self.upsert(DisplayItem {
             id,
             source_id,
@@ -451,6 +483,7 @@ impl Engine {
             updated_ms: now_ms,
             expires_at_ms,
             event,
+            look,
         });
     }
 }
@@ -467,6 +500,14 @@ fn system_name(kind: SystemKind) -> &'static str {
         SystemKind::Unlock => "Desbloqueo",
         SystemKind::Microphone => "Micro",
         SystemKind::Camera => "Cámara",
+        SystemKind::Hotspot => "Punto de acceso",
+        SystemKind::Vpn => "VPN",
+        SystemKind::Headphones => "Auriculares",
+        SystemKind::SoundMode => "Sonido",
+        SystemKind::Dnd => "No molestar",
+        SystemKind::AdaptiveBrightness => "Brillo",
+        SystemKind::DarkTheme => "Tema",
+        SystemKind::AutoRotate => "Giro",
     }
 }
 
@@ -525,6 +566,10 @@ impl IslandEngine {
 
     pub fn set_behavior(&self, behavior: BehaviorConfig, now_ms: u64) -> IslandSnapshot {
         self.with(|e| e.set_behavior(behavior, now_ms))
+    }
+
+    pub fn set_events(&self, events: Vec<EventConfig>, now_ms: u64) -> IslandSnapshot {
+        self.with(|e| e.set_events(events, now_ms))
     }
 }
 

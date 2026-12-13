@@ -1,10 +1,10 @@
 # Isla Burbuja
 
-Isla dinámica propia para Android, Windows y macOS (iOS en la Fase 8), sin muros de pago. Roadmap completo en [docs/ROADMAP.md](docs/ROADMAP.md).
+Isla dinámica propia para Android, Windows, macOS y Linux (iOS en la Fase 8), sin muros de pago. Roadmap completo en [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Stack
 - `isla-core`: Rust (protocolo, scheduler de tarjetas, config, sync, cliente Comidas); UniFFI hacia Kotlin y Swift.
-- `isla-desktop`: Tauri 2 + Svelte 5 (TypeScript); capa nativa con windows-rs y objc2.
+- `isla-desktop`: Tauri 2 + Svelte 5 (TypeScript); capa nativa con windows-rs, objc2 y zbus/gtk-layer-shell (Linux).
 - `isla-android`: Kotlin + Jetpack Compose + Material 3 Expressive.
 
 ## Reglas

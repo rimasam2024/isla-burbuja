@@ -5,8 +5,8 @@ mod launcher;
 mod platform;
 
 use isla_core::{
-    CallState, Engine, IslandConfig, IslandEvent, IslandSnapshot, UserInput, color_roles,
-    config_default, config_from_json, config_to_json, css_theme, motion_tokens,
+    CallState, Engine, EventKind, IslandConfig, IslandEvent, IslandSnapshot, UserInput,
+    color_roles, config_default, config_from_json, config_to_json, css_theme, event_sample,
 };
 use serde::Serialize;
 use std::{
@@ -175,6 +175,39 @@ fn island_input(
         .lock()
         .map_err(|e| e.to_string())?
         .input(input, now_ms());
+    Ok(publish(state.inner(), snapshot))
+}
+
+/// Vista previa del editor de eventos: dispara el evento por el camino real, con su aspecto y su animación.
+#[tauri::command]
+fn preview_event(
+    kind: EventKind,
+    state: tauri::State<'_, Arc<AppState>>,
+) -> Result<IslandSnapshot, String> {
+    let threshold = state
+        .config
+        .lock()
+        .map_err(|e| e.to_string())?
+        .events
+        .iter()
+        .find(|e| e.kind == kind)
+        .and_then(|e| e.threshold_percent);
+    let event = event_sample(kind, threshold).ok_or("Este evento aún no tiene vista previa")?;
+    let snapshot = {
+        let mut engine = state.engine.lock().map_err(|e| e.to_string())?;
+        if engine.items().iter().any(|i| i.event == event) {
+            // Mismo evento todavía visible: se retira para que la entrada se repita.
+            let id = engine
+                .items()
+                .iter()
+                .find(|i| i.event == event)
+                .map(|i| i.source_id.clone());
+            if let Some(id) = id {
+                engine.push_event(IslandEvent::Dismiss { id }, now_ms());
+            }
+        }
+        engine.push_event(event, now_ms())
+    };
     Ok(publish(state.inner(), snapshot))
 }
 
@@ -537,6 +570,7 @@ fn register_shortcuts(
         &shortcuts.launcher,
         &shortcuts.clipboard,
         &shortcuts.settings,
+        &shortcuts.clock,
     ] {
         manager
             .register(shortcut.as_str())
@@ -569,11 +603,11 @@ fn apply_config(config: IslandConfig, state: &Arc<AppState>) -> Result<IslandCon
     }
     fs::write(&state.config_path, json).map_err(|e| e.to_string())?;
     *state.config.lock().map_err(|e| e.to_string())? = validated.clone();
-    let snapshot = state
-        .engine
-        .lock()
-        .map_err(|e| e.to_string())?
-        .set_behavior(validated.behavior.clone(), now_ms());
+    let snapshot = {
+        let mut engine = state.engine.lock().map_err(|e| e.to_string())?;
+        engine.set_events(validated.events.clone(), now_ms());
+        engine.set_behavior(validated.behavior.clone(), now_ms())
+    };
     publish(state, snapshot);
     if let Some(window) = state.app.get_webview_window("island") {
         let _ = place_window(&window, &validated);
@@ -651,7 +685,8 @@ fn list_monitors(window: WebviewWindow) -> Result<Vec<MonitorInfo>, String> {
         .collect())
 }
 
-fn emit_theme(app: &tauri::AppHandle, config: &IslandConfig) {
+/// Hoja CSS completa: colores, resortes con la animación aplicada y apariencia.
+fn theme_css(app: &tauri::AppHandle, config: &IslandConfig) -> String {
     let theme = &config.theme;
     let dark = match theme.mode {
         isla_core::ThemeMode::Dark => true,
@@ -663,30 +698,37 @@ fn emit_theme(app: &tauri::AppHandle, config: &IslandConfig) {
     } else {
         system_accent().unwrap_or(theme.custom_seed_argb)
     };
+    let appearance = app
+        .get_webview_window("island")
+        .and_then(|window| {
+            target_monitor(&window, config)
+                .ok()
+                .flatten()
+                .map(|monitor| {
+                    isla_core::effective_appearance(config, &monitor_profile_key(&monitor))
+                })
+        })
+        .unwrap_or_else(|| config.appearance.clone());
     let roles = color_roles(seed, dark, theme.variant, theme.contrast);
-    let css = css_theme(roles, motion_tokens(theme.motion), dark);
-    let _ = app.emit("island://theme", css);
+    let motion = isla_core::animated_motion(theme.motion, config.animation.clone());
+    let mut css = css_theme(roles, motion, dark);
+    css.push('\n');
+    css.push_str(&isla_core::css_look(
+        appearance,
+        config.animation.clone(),
+        dark,
+    ));
+    css
+}
+
+fn emit_theme(app: &tauri::AppHandle, config: &IslandConfig) {
+    let _ = app.emit("island://theme", theme_css(app, config));
 }
 
 #[tauri::command]
 fn get_theme(state: tauri::State<'_, Arc<AppState>>) -> Result<String, String> {
-    let config = state.config.lock().map_err(|e| e.to_string())?;
-    let theme = &config.theme;
-    let dark = match theme.mode {
-        isla_core::ThemeMode::Dark => true,
-        isla_core::ThemeMode::Light => false,
-        isla_core::ThemeMode::System => system_dark(),
-    };
-    let seed = if theme.color_source == isla_core::ColorSource::Custom {
-        theme.custom_seed_argb
-    } else {
-        system_accent().unwrap_or(theme.custom_seed_argb)
-    };
-    Ok(css_theme(
-        color_roles(seed, dark, theme.variant, theme.contrast),
-        motion_tokens(theme.motion),
-        dark,
-    ))
+    let config = state.config.lock().map_err(|e| e.to_string())?.clone();
+    Ok(theme_css(&state.app, &config))
 }
 
 #[cfg(windows)]
@@ -756,32 +798,89 @@ fn system_dark() -> bool {
     false
 }
 
-fn place_window(window: &WebviewWindow, config: &IslandConfig) -> tauri::Result<()> {
-    let monitors = window.available_monitors()?;
+/// Monitor donde va la isla según la configuración (el principal si no se encuentra).
+fn target_monitor(
+    window: &WebviewWindow,
+    config: &IslandConfig,
+) -> tauri::Result<Option<tauri::Monitor>> {
     let primary = window.primary_monitor()?;
-    let monitor = if config.desktop.monitor == isla_core::MonitorChoice::Named {
-        monitors
-            .iter()
-            .find(|m| {
-                m.name()
-                    .is_some_and(|name| name == &config.desktop.monitor_name)
-            })
-            .cloned()
-            .or(primary)
-    } else {
-        primary
-    };
-    let Some(monitor) = monitor else {
+    if config.desktop.monitor != isla_core::MonitorChoice::Named {
+        return Ok(primary);
+    }
+    Ok(window
+        .available_monitors()?
+        .into_iter()
+        .find(|m| {
+            m.name()
+                .is_some_and(|name| name == &config.desktop.monitor_name)
+        })
+        .or(primary))
+}
+
+/// Clave de perfil de un monitor: nombre, resolución en píxeles, orientación y escala.
+fn monitor_profile_key(monitor: &tauri::Monitor) -> isla_core::ProfileKey {
+    let size = monitor.size();
+    isla_core::ProfileKey {
+        platform: isla_core::ProfilePlatform::Desktop,
+        display_id: monitor.name().cloned().unwrap_or_default(),
+        width_px: size.width,
+        height_px: size.height,
+        orientation: isla_core::Orientation::from_size(size.width, size.height),
+        scale_percent: ((monitor.scale_factor() * 100.0).round() as u32).clamp(50, 500),
+    }
+}
+
+fn place_window(window: &WebviewWindow, config: &IslandConfig) -> tauri::Result<()> {
+    let Some(monitor) = target_monitor(window, config)? else {
         return Ok(());
     };
+    let (offset_x, offset_y) = isla_core::desktop_offsets(config, &monitor_profile_key(&monitor));
     let scale = monitor.scale_factor();
     let size = window.outer_size()?;
     let width = f64::from(size.width) / window.scale_factor()?;
     let x = f64::from(monitor.position().x) / scale
         + (f64::from(monitor.size().width) / scale - width) / 2.0
-        + config.desktop.offset_x;
-    let y = f64::from(monitor.position().y) / scale + config.desktop.offset_y;
+        + offset_x;
+    let y = f64::from(monitor.position().y) / scale + offset_y;
     window.set_position(tauri::LogicalPosition::new(x, y))
+}
+
+/// Desplazamiento (x, y) de la isla en el monitor actual, leído de su perfil.
+#[tauri::command]
+fn get_island_offset(state: tauri::State<'_, Arc<AppState>>) -> Result<(f64, f64), String> {
+    let config = state.config.lock().map_err(|e| e.to_string())?.clone();
+    let window = state
+        .app
+        .get_webview_window("island")
+        .ok_or("No hay ventana de la isla")?;
+    let monitor = target_monitor(&window, &config)
+        .map_err(|e| e.to_string())?
+        .ok_or("No hay monitor")?;
+    Ok(isla_core::desktop_offsets(
+        &config,
+        &monitor_profile_key(&monitor),
+    ))
+}
+
+/// Guarda el desplazamiento en el perfil del monitor actual y recoloca la isla.
+#[tauri::command]
+fn set_island_offset(
+    x: f64,
+    y: f64,
+    state: tauri::State<'_, Arc<AppState>>,
+) -> Result<(f64, f64), String> {
+    let mut config = state.config.lock().map_err(|e| e.to_string())?.clone();
+    let window = state
+        .app
+        .get_webview_window("island")
+        .ok_or("No hay ventana de la isla")?;
+    let monitor = target_monitor(&window, &config)
+        .map_err(|e| e.to_string())?
+        .ok_or("No hay monitor")?;
+    isla_core::set_desktop_offsets(&mut config, monitor_profile_key(&monitor), x, y)
+        .map_err(|e| e.to_string())?;
+    apply_config(config, state.inner())?;
+    Ok((x, y))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -810,6 +909,8 @@ pub fn run() {
                         ("clipboard", "Portapapeles")
                     } else if is(&keys.settings) {
                         ("settings", "Ajustes")
+                    } else if is(&keys.clock) {
+                        ("clock", "Hora y fecha")
                     } else {
                         ("controls", "Controles")
                     };
@@ -826,7 +927,11 @@ pub fn run() {
                 .and_then(|json| config_from_json(json).ok())
                 .unwrap_or_else(config_default);
             let state = Arc::new(AppState {
-                engine: Mutex::new(Engine::new(config.behavior.clone())),
+                engine: Mutex::new({
+                    let mut engine = Engine::new(config.behavior.clone());
+                    engine.set_events(config.events.clone(), now_ms());
+                    engine
+                }),
                 config: Mutex::new(config.clone()),
                 config_path,
                 app: app.handle().clone(),
@@ -886,11 +991,14 @@ pub fn run() {
             island_input,
             island_select,
             push_demo_event,
+            preview_event,
             get_snapshot,
             media_control,
             get_artworks,
             get_config,
             set_config,
+            get_island_offset,
+            set_island_offset,
             get_theme,
             list_monitors,
             get_levels,

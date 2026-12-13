@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,8 +39,13 @@ import uniffi.isla_core.AndroidStyle
 import uniffi.isla_core.IslandEvent
 import uniffi.isla_core.IslandMode
 import uniffi.isla_core.MotionStyle
+import uniffi.isla_core.TouchEffect
 import uniffi.isla_core.UserInput
+import uniffi.isla_core.animatedMotion
 import uniffi.isla_core.motionTokens
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 
 @Composable
 fun IslandShape(
@@ -59,9 +65,20 @@ fun IslandShape(
     onStepTab: (Boolean) -> Unit = {},
     onCardAction: (String) -> Unit = {},
     onUtility: (String) -> Unit = {},
+    eventLook: uniffi.isla_core.EventConfig? = null,
+    entryKey: Long = 0L,
+    pinned: uniffi.isla_core.PinnedConfig = DEFAULT_PINNED,
     onInput: (UserInput) -> Unit = {},
 ) {
-    val tokens = motionTokens(motion).spatialDefault
+    val look = LocalIslandLook.current
+    val tokens = (if (look != null) animatedMotion(motion, look.animation) else motionTokens(motion)).spatialDefault
+    var pressed by remember { mutableStateOf(false) }
+    val touch = look?.appearance?.touchEffect
+    val pulse by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed && touch == TouchEffect.PULSE) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = tokens.dampingRatio, stiffness = tokens.stiffness),
+        label = "island-pulse",
+    )
     val expanded by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (mode == IslandMode.EXPANDED) 1f else if (mode == IslandMode.IDLE) 0.25f else 0.62f,
         animationSpec = spring(dampingRatio = tokens.dampingRatio, stiffness = tokens.stiffness),
@@ -70,6 +87,7 @@ fun IslandShape(
     val gestures = Modifier
         .pointerInput(onInput, onGesture) {
             detectTapGestures(
+                onPress = { pressed = true; tryAwaitRelease(); pressed = false },
                 onTap = { onGesture?.invoke("tap") ?: onInput(UserInput.TAP) },
                 onDoubleTap = onGesture?.let { gesture -> { _: androidx.compose.ui.geometry.Offset -> gesture("double_tap") } },
                 onLongPress = { onGesture?.invoke("long_press") ?: onInput(UserInput.LONG_PRESS) },
@@ -101,7 +119,20 @@ fun IslandShape(
                 distance = 0f
             }, onDragCancel = { distance = 0f })
         }
+    val veil = pressed && touch == TouchEffect.RIPPLE
+    val entry = eventLook?.entry ?: uniffi.isla_core.EntryAnimation.NONE
+    val entryProgress = remember { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(entryKey, entry) {
+        if (entry == uniffi.isla_core.EntryAnimation.NONE || look?.animation?.reduce == true) { entryProgress.snapTo(1f); return@LaunchedEffect }
+        entryProgress.snapTo(0f)
+        val ms = (700 * (look?.animation?.durationPercent?.toInt() ?: 100) / 100).coerceIn(200, 2100)
+        entryProgress.animateTo(1f, androidx.compose.animation.core.tween(ms, easing = androidx.compose.animation.core.LinearEasing))
+    }
+    val entryColor = eventLook?.color?.resolve(look?.dark ?: false, MaterialTheme.colorScheme.primary) ?: MaterialTheme.colorScheme.primary
     val shapeModifier = modifier.then(gestures)
+        .graphicsLayer { scaleX = pulse; scaleY = pulse }
+        .drawWithContent { drawContent(); if (veil) drawRect(Color.White.copy(alpha = 0.14f)) }
+        .entryEffect(entry, entryColor, eventGlyph(event)) { entryProgress.value }
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
     val glyph = eventGlyph(event)
@@ -109,15 +140,16 @@ fun IslandShape(
 
     if (mode == IslandMode.EXPANDED) {
         // Desplegada, todos los estilos muestran la misma tarjeta; cambia solo la forma en reposo.
+        val expandedShape = RoundedCornerShape(28.dp)
         Surface(
-            modifier = shapeModifier,
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surface,
+            modifier = shapeModifier.islandDecor(look, expandedShape, primary, pressed),
+            shape = expandedShape,
+            color = look?.appearance?.background?.resolve(look.dark, MaterialTheme.colorScheme.surface) ?: MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface,
             tonalElevation = 4.dp,
         ) {
             val card = CardData(currentId(tabs, event), title, subtitle, event)
-            androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
+            androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().cutoutGradient(look)) {
                 if (tabs.size > 1) TabBar(tabs, onSelectTab, onStepTab)
                 androidx.compose.animation.AnimatedContent(
                     targetState = card,
@@ -132,6 +164,8 @@ fun IslandShape(
                 ) { page ->
                     if (page.event is IslandEvent.Media || (page.event is IslandEvent.Notification && page.event.canReply)) {
                         IslandControls(page.title, page.event, onMediaAction, onReply, onFocusable)
+                    } else if (page.event == null && (pinned.clock || pinned.calendar)) {
+                        ClockCard(pinned)
                     } else {
                         androidx.compose.foundation.layout.Column(
                             Modifier.fillMaxSize().padding(horizontal = 18.dp),
@@ -151,7 +185,7 @@ fun IslandShape(
                         }
                     }
                 }
-                UtilityBar(onUtility)
+                if (utilityItems(pinned).isNotEmpty()) UtilityBar(pinned, onUtility)
             }
         }
         return
@@ -161,16 +195,20 @@ fun IslandShape(
     when (style) {
         // Cápsula: píldora del ancho calibrado; en modo compacto enseña el título.
         AndroidStyle.CAPSULE -> androidx.compose.foundation.layout.Box(shapeModifier, contentAlignment = Alignment.Center) {
+            val pill = RoundedCornerShape(percent = 50)
             Surface(
-                modifier = Modifier.fillMaxWidth(if (active) 1f else 0.7f).fillMaxHeight(if (active) 1f else 0.8f),
-                shape = RoundedCornerShape(percent = 50),
-                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth(if (active) 1f else 0.7f).fillMaxHeight(if (active) 1f else 0.8f).islandDecor(look, pill, primary, pressed),
+                shape = pill,
+                color = look?.appearance?.background?.resolve(look.dark, MaterialTheme.colorScheme.surface) ?: MaterialTheme.colorScheme.surface,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 tonalElevation = 4.dp,
             ) {
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().cutoutGradient(look))
                 if (active) Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(glyph, Modifier.padding(end = 8.dp))
+                    EventBadge(glyph, eventLook, Modifier.padding(end = 8.dp))
                     Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                } else if (pinned.clock) androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(rememberClock().first, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
@@ -183,7 +221,7 @@ fun IslandShape(
                 contentColor = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                 tonalElevation = 4.dp,
             ) {
-                if (active) androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(glyph, style = MaterialTheme.typography.labelMedium) }
+                if (active) androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { EventBadge(glyph, eventLook) }
             }
         }
         // Círculos: uno a cada lado del recorte de la cámara.
@@ -317,17 +355,51 @@ private fun IslandControls(
 }
 
 /** Tamaño de la ventana: desplegada necesita más sitio que la cápsula en reposo. */
-fun islandSizeDp(width: Float, height: Float, expanded: Boolean, tabs: Int = 0): Pair<Float, Float> =
-    if (expanded) maxOf(width, 300f) to maxOf(height, 100f) + UTILITY_BAR_HEIGHT_DP + (if (tabs > 1) TAB_BAR_HEIGHT_DP else 0f) else width to height
+fun islandSizeDp(width: Float, height: Float, expanded: Boolean, tabs: Int = 0, utilityBar: Boolean = true, minHeight: Float = 100f): Pair<Float, Float> =
+    if (expanded) maxOf(width, 300f) to maxOf(height, minHeight) + (if (utilityBar) UTILITY_BAR_HEIGHT_DP else 0f) + (if (tabs > 1) TAB_BAR_HEIGHT_DP else 0f) else width to height
+
+val DEFAULT_PINNED = uniffi.isla_core.PinnedConfig(clock = false, calendar = true, torch = true, qr = true, controls = true, launcher = true)
+
+/** Accesos de la barra inferior que están activados en los ajustes. */
+fun utilityItems(pinned: uniffi.isla_core.PinnedConfig): List<Pair<String, String>> = buildList {
+    if (pinned.torch) add("torch" to "\uD83D\uDD26 Linterna")
+    if (pinned.qr) add("scan_qr" to "\u25A3 QR")
+    if (pinned.controls) add("open_controls" to "\uD83C\uDF9A Controles")
+    if (pinned.launcher) add("open_launcher" to "\uD83D\uDE80 Apps")
+}
+
+/** Hora y fecha actuales; se actualizan con el aviso por minuto del sistema, sin sondeo. */
+@Composable
+fun rememberClock(): Pair<String, String> {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    fun now(): Pair<String, String> {
+        val date = java.util.Date()
+        return android.text.format.DateFormat.getTimeFormat(context).format(date) to
+            java.text.SimpleDateFormat("EEEE, d 'de' MMMM", java.util.Locale.getDefault()).format(date).replaceFirstChar { it.uppercase() }
+    }
+    var value by remember { mutableStateOf(now()) }
+    DisposableEffect(Unit) {
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context, i: android.content.Intent) { value = now() }
+        }
+        val filter = android.content.IntentFilter().apply {
+            addAction(android.content.Intent.ACTION_TIME_TICK); addAction(android.content.Intent.ACTION_TIME_CHANGED); addAction(android.content.Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        androidx.core.content.ContextCompat.registerReceiver(context, receiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+        value = now()
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+    return value
+}
 
 const val TAB_BAR_HEIGHT_DP = 34f
 const val UTILITY_BAR_HEIGHT_DP = 36f
 
 /** Accesos fijos de la isla desplegada: linterna, escáner QR, controles y lanzador. */
 @Composable
-private fun UtilityBar(onUtility: (String) -> Unit) {
+private fun UtilityBar(pinned: uniffi.isla_core.PinnedConfig, onUtility: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-        listOf("torch" to "\uD83D\uDD26 Linterna", "scan_qr" to "\u25A3 QR", "open_controls" to "\uD83C\uDF9A Controles", "open_launcher" to "\uD83D\uDE80 Apps").forEach { (id, label) ->
+        utilityItems(pinned).forEach { (id, label) ->
             Text(label, Modifier.clickable { onUtility(id) }.padding(horizontal = 8.dp, vertical = 6.dp), maxLines = 1, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -351,7 +423,6 @@ private fun tabDirection(tabs: List<TabItem>, from: String, to: String): Int {
 @Composable
 private fun TabBar(tabs: List<TabItem>, onSelect: (String) -> Unit, onStep: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("\u2039", Modifier.clickable { onStep(false) }.padding(horizontal = 10.dp), style = MaterialTheme.typography.titleMedium)
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
             tabs.forEach { tab ->
                 Surface(
@@ -360,10 +431,9 @@ private fun TabBar(tabs: List<TabItem>, onSelect: (String) -> Unit, onStep: (Boo
                     color = if (tab.selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                     contentColor = if (tab.selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                 ) {
-                    Text("${tab.glyph} ${tab.label}", Modifier.padding(horizontal = 10.dp, vertical = 3.dp), maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                    Text("${tab.glyph} ${tab.label}".trim(), Modifier.padding(horizontal = 10.dp, vertical = 3.dp), maxLines = 1, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
-        Text("\u203A", Modifier.clickable { onStep(true) }.padding(horizontal = 10.dp), style = MaterialTheme.typography.titleMedium)
     }
 }

@@ -51,7 +51,9 @@ class FallbackOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwne
         override fun onReceive(context: android.content.Context?, intent: Intent?) {
             if (intent?.action == ConfigStore.ACTION_CONFIG_CHANGED) {
                 config = ConfigStore.load(this@FallbackOverlayService)
+                engine.setEvents(config.events, System.currentTimeMillis().toULong())
                 update(engine.setBehavior(config.behavior, System.currentTimeMillis().toULong()))
+                lockGuard?.apply()
                 place()
             } else if (intent?.action == IslandOverlayService.ACTION_DEMO) {
                 val now = System.currentTimeMillis().toULong()
@@ -79,7 +81,7 @@ class FallbackOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwne
         savedController.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         config = ConfigStore.load(this)
-        engine = IslandEngine(config.behavior)
+        engine = IslandEngine(config.behavior).also { it.setEvents(config.events, System.currentTimeMillis().toULong()) }
         snapshot = engine.snapshot(System.currentTimeMillis().toULong())
         manager = getSystemService(WINDOW_SERVICE) as WindowManager
         view = ComposeView(this).apply {
@@ -88,11 +90,12 @@ class FallbackOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwne
             setContent {
                 IslandTheme(config) {
                     val p = placement()
-                    val (sizeW, sizeH) = islandSizeDp(p.widthDp, p.heightDp, snapshot?.mode == IslandMode.EXPANDED)
+                    val (sizeW, sizeH) = islandSizeDp(p.widthDp, p.heightDp, snapshot?.mode == IslandMode.EXPANDED, 0, utilityItems(config.pinned).isNotEmpty())
                     IslandShape(config.android.style, snapshot?.mode ?: IslandMode.IDLE, config.theme.motion,
                         androidx.compose.ui.Modifier.size(sizeW.dp, sizeH.dp),
                         snapshot?.current?.let { displayTitle(it.event) } ?: "Isla Burbuja",
-                        snapshot?.current?.let { displaySubtitle(it.event) }.orEmpty()) {
+                        snapshot?.current?.let { displaySubtitle(it.event) }.orEmpty(),
+                        pinned = config.pinned) {
                         update(engine.input(it, System.currentTimeMillis().toULong()))
                     }
                 }
@@ -105,7 +108,7 @@ class FallbackOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwne
         ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL }
         ContextCompat.registerReceiver(this, receiver, IntentFilter().apply { addAction(ConfigStore.ACTION_CONFIG_CHANGED); addAction(IslandOverlayService.ACTION_DEMO) }, ContextCompat.RECEIVER_NOT_EXPORTED)
         manager.addView(view, params)
-        lockGuard = LockScreenGuard(this, view).also { it.start() }
+        lockGuard = LockScreenGuard(this, view) { config.visibility }.also { it.start() }
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         view.setOnApplyWindowInsetsListener { _, insets ->
@@ -119,12 +122,12 @@ class FallbackOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwne
         place()
     }
 
-    private fun placement() = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) config.android.landscape else config.android.portrait
+    private fun placement() = Profiles.current(this, config)
 
     private fun place() {
         if (!::params.isInitialized) return
         val p = placement(); val density = resources.displayMetrics.density
-        val (w, h) = islandSizeDp(p.widthDp, p.heightDp, snapshot?.mode == IslandMode.EXPANDED)
+        val (w, h) = islandSizeDp(p.widthDp, p.heightDp, snapshot?.mode == IslandMode.EXPANDED, 0, utilityItems(config.pinned).isNotEmpty())
         params.width = (w * density).toInt().coerceAtLeast(1)
         params.height = (h * density).toInt().coerceAtLeast(1)
         params.x = (centerX - resources.displayMetrics.widthPixels / 2 + p.offsetXDp * density).toInt()
