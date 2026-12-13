@@ -300,7 +300,7 @@ impl Default for HapticsConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
 #[serde(default)]
 pub struct VisibilityConfig {
-    /// Mostrar tarjetas en la pantalla de bloqueo.
+    /// Mostrar tarjetas en la pantalla de bloqueo (por defecto no: pueden llevar contenido privado).
     pub lock_screen: bool,
     /// Ocultar la isla con una aplicación a pantalla completa en primer plano.
     pub hide_fullscreen: bool,
@@ -312,10 +312,28 @@ pub struct VisibilityConfig {
 impl Default for VisibilityConfig {
     fn default() -> Self {
         Self {
-            lock_screen: true,
+            lock_screen: false,
             hide_fullscreen: true,
             hidden_apps: Vec::new(),
         }
+    }
+}
+
+/// ¿Debe verse la isla? Oculta con el teléfono bloqueado si `lock_screen` está
+/// desactivado y mientras la aplicación en primer plano esté en `hidden_apps`.
+/// `hide_fullscreen` lo decide cada plataforma, que es quien conoce la pantalla.
+#[uniffi::export]
+pub fn island_visible(
+    visibility: VisibilityConfig,
+    foreground_app: Option<String>,
+    locked: bool,
+) -> bool {
+    if locked && !visibility.lock_screen {
+        return false;
+    }
+    match foreground_app {
+        Some(app) => !visibility.hidden_apps.iter().any(|hidden| *hidden == app),
+        None => true,
     }
 }
 

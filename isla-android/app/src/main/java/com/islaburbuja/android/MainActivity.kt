@@ -138,6 +138,7 @@ class MainActivity : ComponentActivity() {
                     CalibrationControl("Ancho", landscape.widthDp, 40f..300f) { setLandscape(landscape.copy(widthDp = it)) }
                     CalibrationControl("Alto", landscape.heightDp, 16f..100f) { setLandscape(landscape.copy(heightDp = it)) }
                     LookSettings(config) { config = it }
+                    VisibilitySettings(config) { config = it }
                     HapticsSettings(config) { config = it }
                     EventsSettings(config) { config = it }
                     Text("Gestos", style = MaterialTheme.typography.titleMedium)

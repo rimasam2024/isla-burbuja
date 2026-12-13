@@ -53,6 +53,7 @@ class FallbackOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwne
                 config = ConfigStore.load(this@FallbackOverlayService)
                 engine.setEvents(config.events, System.currentTimeMillis().toULong())
                 update(engine.setBehavior(config.behavior, System.currentTimeMillis().toULong()))
+                lockGuard?.apply()
                 place()
             } else if (intent?.action == IslandOverlayService.ACTION_DEMO) {
                 val now = System.currentTimeMillis().toULong()
@@ -106,7 +107,7 @@ class FallbackOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwne
         ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL }
         ContextCompat.registerReceiver(this, receiver, IntentFilter().apply { addAction(ConfigStore.ACTION_CONFIG_CHANGED); addAction(IslandOverlayService.ACTION_DEMO) }, ContextCompat.RECEIVER_NOT_EXPORTED)
         manager.addView(view, params)
-        lockGuard = LockScreenGuard(this, view).also { it.start() }
+        lockGuard = LockScreenGuard(this, view) { config.visibility }.also { it.start() }
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         view.setOnApplyWindowInsetsListener { _, insets ->

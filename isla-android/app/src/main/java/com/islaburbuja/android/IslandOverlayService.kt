@@ -60,6 +60,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
                 config = ConfigStore.load(this@IslandOverlayService)
                 engine.setEvents(config.events, System.currentTimeMillis().toULong())
                 updateSnapshot(engine.setBehavior(config.behavior, System.currentTimeMillis().toULong()))
+                lockGuard?.apply()
                 render()
                 placeWindow()
             } else if (intent.action == ACTION_DEMO) {
@@ -158,7 +159,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
         }
         lifecycleRegistry.currentState = Lifecycle.State.STARTED
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
-        lockGuard = LockScreenGuard(this, composeView).also { it.start() }
+        lockGuard = LockScreenGuard(this, composeView) { config.visibility }.also { it.start() }
         render()
         comidas.restart()
     }
@@ -180,7 +181,9 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
         placeWindow()
     }
 
-    override fun onAccessibilityEvent(event: android.view.accessibility.AccessibilityEvent?) = Unit
+    override fun onAccessibilityEvent(event: android.view.accessibility.AccessibilityEvent?) {
+        if (event?.eventType == android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) lockGuard?.onForeground(event.packageName?.toString())
+    }
     override fun onInterrupt() = Unit
 
     override fun onConfigurationChanged(newConfig: Configuration) {

@@ -376,12 +376,34 @@ fn sample_event_passes_the_gate_for_enabled_events() {
     let events = event_catalog_default();
     for kind in EventKind::ALL {
         match event_sample(kind, Some(5)) {
-            Some(IslandEvent::System { kind: k, on, value, .. }) => {
-                assert!(system_event_allowed(&events, k, on, value), "{kind:?} no pasa el filtro");
+            Some(IslandEvent::System {
+                kind: k, on, value, ..
+            }) => {
+                assert!(
+                    system_event_allowed(&events, k, on, value),
+                    "{kind:?} no pasa el filtro"
+                );
                 assert_eq!(event_kind_for(k, on), Some(kind));
             }
             Some(_) => panic!("{kind:?}: no es un evento del sistema"),
             None => assert_eq!(kind, EventKind::PeripheralBattery),
         }
     }
+}
+
+#[test]
+fn island_visibility_rules() {
+    use isla_core::*;
+    let mut v = VisibilityConfig::default();
+    assert!(island_visible(v.clone(), None, false));
+    assert!(island_visible(v.clone(), Some("com.x".into()), true));
+    assert!(!v.lock_screen);
+    assert!(!island_visible(v.clone(), None, true));
+    v.lock_screen = true;
+    assert!(island_visible(v.clone(), None, true));
+    v.lock_screen = false;
+    assert!(island_visible(v.clone(), None, false));
+    v.hidden_apps = vec!["com.juego".into()];
+    assert!(!island_visible(v.clone(), Some("com.juego".into()), false));
+    assert!(island_visible(v, Some("com.otro".into()), false));
 }
