@@ -91,7 +91,8 @@
   // Tarjeta de controles: sliders de volumen y brillo (valores 0..1; null = el SO no lo expone).
   let controls = $derived(icon === "provider" && card.provider === "controls");
   let levels = $state<{ volume: number | null; brightness: number | null }>({ volume: null, brightness: null });
-  $effect(() => { if (controls) void invoke<typeof levels>("get_levels").then((value) => levels = value); });
+  let hasMedia = $derived(media !== null);
+  $effect(() => { if (controls || hasMedia) void invoke<typeof levels>("get_levels").then((value) => levels = value).catch(() => {}); });
   const controlRows = [["brightness", "☀", "Brillo"], ["volume", "🔊", "Volumen"]] as const;
   // Lanzador y portapapeles: listas con buscador, abiertas con Ctrl+Alt+L y Ctrl+Alt+V.
   let launcher = $derived(icon === "provider" && card.provider === "launcher");
@@ -382,7 +383,13 @@
       {#if media}
         <div class="art">{#if artwork}<img src={artwork} alt="" />{:else}♫{/if}</div>
         <div class="content">
-          <p class="eyebrow">{String(media.app ?? "REPRODUCIENDO").toLocaleUpperCase("es")}</p>
+          <div class="media-head">
+            <p class="eyebrow">{String(media.app ?? "REPRODUCIENDO").toLocaleUpperCase("es")}</p>
+            {#if levels.volume !== null}
+              <div class="vol-mini" role="presentation" onclick={(e) => e.stopPropagation()} onkeydown={() => {}}><span aria-hidden="true">{levels.volume === 0 ? "🔇" : "🔊"}</span>
+                <input type="range" min="0" max="1" step="0.01" aria-label="Volumen" value={levels.volume} oninput={(e) => setLevel("volume", e.currentTarget.valueAsNumber)} /></div>
+            {/if}
+          </div>
           <h1>{title}</h1><p class="subtitle">{subtitle}</p>
           <div class="seek" role="slider" tabindex="-1" aria-label="Posición" aria-valuemin="0" aria-valuemax={duration} aria-valuenow={position} onclick={seek} onkeydown={() => {}}>
             <span style={`transform: scaleX(${mediaFraction})`}></span>
@@ -666,6 +673,10 @@
   .transport .main { background: var(--ib-color-primary); color: var(--ib-color-on-primary); }
   .time { min-width: 40px; text-align: center; color: var(--ib-color-on-surface-variant); font-size: 11px; font-variant-numeric: tabular-nums; }
   .sliders { gap: 10px; }
+  .media-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .media-head .eyebrow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vol-mini { display: flex; align-items: center; gap: 4px; font-size: 12px; flex: none; }
+  .vol-mini input { width: 84px; height: 14px; accent-color: var(--ib-color-primary); cursor: pointer; }
   .slider-row { display: flex; align-items: center; gap: 12px; font-size: 16px; }
   .slider-row input { flex: 1; min-width: 0; accent-color: var(--ib-color-primary); cursor: pointer; }
   .pct { min-width: 30px; text-align: right; color: var(--ib-color-on-surface-variant); font-size: 12px; font-variant-numeric: tabular-nums; }
