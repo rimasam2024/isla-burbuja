@@ -55,8 +55,9 @@ Detalle y criterios de aceptación en el [Roadmap](docs/ROADMAP.md#fase-2b--pers
 ## Instalar en el PC (Windows)
 
 1. Ejecuta `.\tools\instalar-pc.ps1`: compila y abre el instalador `dist\IslaBurbuja-Setup.exe` (también se puede copiar a otro PC; `-SoloExe` solo lo genera).
-2. Pulsa «Siguiente» hasta terminar: se instala por usuario, sin administrador, y crea acceso directo en el menú Inicio.
-3. La primera vez que se abre, la app se registra sola para iniciarse con Windows. Para quitarlo: Configuración → Aplicaciones → Inicio.
+2. Si Windows muestra «Windows protegió su PC» (SmartScreen, porque el instalador no está firmado): «Más información» → «Ejecutar de todas formas».
+3. Pulsa «Siguiente» hasta terminar: se instala por usuario, sin administrador, y crea acceso directo en el menú Inicio.
+4. La primera vez que se abre, la app se registra sola para iniciarse con Windows. Para quitarlo: Configuración → Aplicaciones → Inicio.
 
 **Inicio automático en el móvil:** el servicio de accesibilidad de Android arranca solo al encender el móvil una vez activado; si no está activo, un receptor de arranque levanta la superposición de respaldo (si diste el permiso).
 
@@ -64,6 +65,7 @@ Detalle y criterios de aceptación en el [Roadmap](docs/ROADMAP.md#fase-2b--pers
 
 1. Descarga `IslaBurbuja.apk` de la última [Release](https://github.com/rimasam2024/isla-burbuja/releases) desde el propio móvil.
 2. Ábrelo; si Android lo pide, permite «instalar apps de esta fuente» al navegador o gestor de archivos que lo abrió.
+   - **Play Protect** mostrará «App bloqueada» porque la APK no viene de Play Store: pulsa «Más detalles» → «Instalar de todos modos». Si no hay esa opción, desactiva temporalmente «Analizar aplicaciones con Play Protect» (Play Store → tu foto → Play Protect → ⚙).
 3. **Android 13 o superior:** los permisos de accesibilidad y de notificaciones salen bloqueados al instalar fuera de una tienda. Ve a Ajustes → Aplicaciones → Isla Burbuja → menú ⋮ → «Permitir ajustes restringidos».
 4. Abre Isla Burbuja y activa el servicio de accesibilidad, el acceso a notificaciones y el permiso de superposición que te pida la app.
 
