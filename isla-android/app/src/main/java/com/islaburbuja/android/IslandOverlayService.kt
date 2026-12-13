@@ -52,6 +52,10 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
     private var config by mutableStateOf(uniffi.isla_core.configDefault())
     private var snapshot by mutableStateOf<uniffi.isla_core.IslandSnapshot?>(null)
     private var shown = false
+    /** Tarjeta de hora y fecha abierta con un toque cuando no hay ningún aviso. */
+    private var idleOpen by mutableStateOf(false)
+    private fun idleCardAvailable() = config.pinned.clock || config.pinned.calendar
+    private fun expandedNow() = snapshot?.mode == IslandMode.EXPANDED || (snapshot?.mode == IslandMode.IDLE && idleOpen && idleCardAvailable())
     private lateinit var comidas: ComidasSync
     private val timer = Runnable { updateSnapshot(engine.tick(System.currentTimeMillis().toULong())) }
     private val receiver = object : BroadcastReceiver() {
@@ -108,10 +112,10 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
             setContent {
                 IslandTheme(config) {
                     val placement = currentPlacement()
-                    val (sizeW, sizeH) = islandSizeDp(placement.widthDp, placement.heightDp, snapshot?.mode == IslandMode.EXPANDED, snapshot?.tabs?.size ?: 0, utilityItems(config.pinned).isNotEmpty())
+                    val (sizeW, sizeH) = islandSizeDp(placement.widthDp, placement.heightDp, expandedNow(), snapshot?.tabs?.size ?: 0, utilityItems(config.pinned).isNotEmpty())
                     IslandShape(
                         style = config.android.style,
-                        mode = snapshot?.mode ?: IslandMode.IDLE,
+                        mode = if (expandedNow()) IslandMode.EXPANDED else snapshot?.mode ?: IslandMode.IDLE,
                         motion = config.theme.motion,
                         modifier = ModifierIslandSize(sizeW, sizeH),
                         title = snapshot?.current?.let { displayTitle(it.event) } ?: "Isla Burbuja",
@@ -222,6 +226,12 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
             updateSnapshot(engine.input(if (gesture == "swipe_left") UserInput.NEXT else UserInput.PREVIOUS, System.currentTimeMillis().toULong()))
             return
         }
+        if (gesture == "tap" && snapshot?.mode == IslandMode.IDLE && idleCardAvailable()) {
+            idleOpen = !idleOpen
+            Haptics.play(this, config.haptics, if (idleOpen) HapticMoment.OPEN else HapticMoment.CLOSE)
+            render()
+            return
+        }
         val g = config.android.gestures
         val action = when (gesture) {
             "tap" -> g.tap
@@ -271,6 +281,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
 
     /** Un toque o deslizamiento fuera de la isla desplegada la repliega. */
     private fun collapseFromOutside() {
+        if (idleOpen) { idleOpen = false; render() }
         if (snapshot?.mode == IslandMode.EXPANDED) updateSnapshot(engine.input(UserInput.COLLAPSE, System.currentTimeMillis().toULong()))
     }
 
@@ -300,7 +311,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
         if (!::layout.isInitialized || !shown) return
         val p = currentPlacement()
         val density = resources.displayMetrics.density
-        val (w, h) = islandSizeDp(p.widthDp, p.heightDp, snapshot?.mode == IslandMode.EXPANDED, snapshot?.tabs?.size ?: 0, utilityItems(config.pinned).isNotEmpty())
+        val (w, h) = islandSizeDp(p.widthDp, p.heightDp, expandedNow(), snapshot?.tabs?.size ?: 0, utilityItems(config.pinned).isNotEmpty())
         layout.width = (w * density).toInt().coerceAtLeast(1)
         layout.height = (h * density).toInt().coerceAtLeast(1)
         layout.x = (cutoutCenterX - resources.displayMetrics.widthPixels / 2 + p.offsetXDp * density).toInt()
@@ -326,6 +337,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
     private fun updateSnapshot(value: uniffi.isla_core.IslandSnapshot) {
         val before = snapshot?.mode
         snapshot = value
+        if (value.mode != IslandMode.IDLE) idleOpen = false
         if (before != null && before != value.mode) {
             if (value.mode == IslandMode.EXPANDED) Haptics.play(this, config.haptics, HapticMoment.OPEN)
             else if (before == IslandMode.EXPANDED) Haptics.play(this, config.haptics, HapticMoment.CLOSE)

@@ -570,6 +570,7 @@ fn register_shortcuts(
         &shortcuts.launcher,
         &shortcuts.clipboard,
         &shortcuts.settings,
+        &shortcuts.clock,
     ] {
         manager
             .register(shortcut.as_str())
@@ -908,6 +909,8 @@ pub fn run() {
                         ("clipboard", "Portapapeles")
                     } else if is(&keys.settings) {
                         ("settings", "Ajustes")
+                    } else if is(&keys.clock) {
+                        ("clock", "Hora y fecha")
                     } else {
                         ("controls", "Controles")
                     };

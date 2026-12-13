@@ -109,7 +109,7 @@
   type Config = { desktop: { shortcuts: Record<string, string> } } & Record<string, unknown>;
   let cfg = $state<Config | null>(null);
   let capturing = $state<string | null>(null);
-  const shortcutRows = [["controls", "Controles"], ["launcher", "Lanzador"], ["clipboard", "Portapapeles"], ["settings", "Ajustes"]] as const;
+  const shortcutRows = [["controls", "Controles"], ["launcher", "Lanzador"], ["clipboard", "Portapapeles"], ["settings", "Ajustes"], ["clock", "Hora y fecha"]] as const;
   $effect(() => { if (settings) { toolMessage = ""; capturing = null; void invoke<Config>("get_config").then((value) => cfg = value).catch(() => {}); } });
   const keyNames: Record<string, string> = { Escape: "", Backquote: "`", Minus: "-", Equal: "=", Comma: ",", Period: ".", Slash: "/" };
   async function captureShortcut(event: KeyboardEvent, name: string) {
@@ -181,6 +181,33 @@
     try { look = (await invoke("set_config", { config: next })) as Look & Record<string, unknown>; toolMessage = ""; } catch (error) { toolMessage = String(error); }
   }
   // Editor de eventos: 4 pestañas (contenido, icono, color, entrada).
+  // Hora y fecha: tarjeta propia (atajo) y hora fija en la cápsula en reposo, según «Siempre visible».
+  type Pinned = { clock: boolean; calendar: boolean; torch: boolean; qr: boolean; controls: boolean; launcher: boolean };
+  let pinned = $state<Pinned>({ clock: false, calendar: false, torch: true, qr: true, controls: true, launcher: true });
+  let clockCard = $derived(icon === "provider" && card.provider === "clock");
+  let pinnedSetup = $derived(icon === "provider" && card.provider === "pinned_setup");
+  let pinnedCfg = $state<(Record<string, unknown> & { pinned: Pinned }) | null>(null);
+  let minute = $state(new Date());
+  let timeText = $derived(minute.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" }));
+  let dateText = $derived((() => { const t = minute.toLocaleDateString("es", { weekday: "long", day: "numeric", month: "long" }); return t.charAt(0).toLocaleUpperCase("es") + t.slice(1); })());
+  // Un solo aviso por minuto, alineado con el reloj; solo mientras se ve la hora.
+  $effect(() => {
+    if (!pinned.clock && !clockCard) return;
+    minute = new Date();
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => { minute = new Date(); timer = setTimeout(tick, 60000 - (Date.now() % 60000) + 50); };
+    timer = setTimeout(tick, 60000 - (Date.now() % 60000) + 50);
+    return () => clearTimeout(timer);
+  });
+  function loadPinned() { void invoke<Config>("get_config").then((value) => { pinnedCfg = value as unknown as typeof pinnedCfg; pinned = (value as unknown as { pinned: Pinned }).pinned ?? pinned; }).catch(() => {}); }
+  onMount(loadPinned);
+  $effect(() => { if (pinnedSetup) { toolMessage = ""; loadPinned(); } });
+  async function savePinned(change: (value: Pinned) => void) {
+    if (!pinnedCfg) return;
+    const next = structuredClone($state.snapshot(pinnedCfg)) as NonNullable<typeof pinnedCfg>;
+    change(next.pinned);
+    try { pinnedCfg = (await invoke("set_config", { config: next })) as typeof pinnedCfg; pinned = pinnedCfg!.pinned; toolMessage = ""; } catch (error) { toolMessage = String(error); }
+  }
   let eventsSetup = $derived(icon === "provider" && card.provider === "events_setup");
   type EvColor = { source: "system" | "custom"; day_argb: number; night_argb: number };
   type Ev = {
@@ -337,7 +364,7 @@
 <svelte:head><title>Isla Burbuja</title></svelte:head>
 
 <div class="island" class:expanded={snapshot.mode === "expanded"} class:compact={snapshot.mode === "compact"} class:mini={snapshot.mode === "mini"} onmouseenter={() => send("hover_enter")} onmouseleave={() => send("hover_leave")} onclick={tapIsland} onkeydown={(event) => event.key === "Enter" && tapIsland()} tabindex="0" role="button" aria-label="Isla Burbuja" aria-live="polite">
-  <div class="capsule" aria-hidden="true"><span></span></div>
+  <div class="capsule" aria-hidden="true">{#if pinned.clock}<em class="clock">{timeText}</em>{:else}<span></span>{/if}</div>
   {#if snapshot.mode === "mini"}<div class="indicator" aria-label="Hay contenido activo"></div>{/if}
   {#if snapshot.current && snapshot.mode === "compact"}
     <div class="compact-content"><span class="icon" style={badgeStyle}>{icon === "media" ? "♫" : icon === "call" ? "☎" : "●"}</span><span>{title}</span>{#if entryName !== "none"}{#key snapshot.current?.updated_ms}<span class="entry entry-{entryName}" style="--entry-color:{entryColor}" aria-hidden="true"></span>{/key}{/if}</div>
@@ -399,8 +426,22 @@
             <button class="tool-main" onclick={() => moveIsland(-4, 0)}>◀</button><button class="tool-main" onclick={() => moveIsland(4, 0)}>▶</button><button class="tool-main" onclick={() => moveIsland(0, -4)}>▲</button><button class="tool-main" onclick={() => moveIsland(0, 4)}>▼</button></div>
           <div class="tool-row"><button class="tool-main" onclick={() => invoke("open_panel", { id: "look_setup", title: "Apariencia" })}>Apariencia y animaciones…</button></div>
           <div class="tool-row"><button class="tool-main" onclick={() => invoke("open_panel", { id: "events_setup", title: "Eventos" })}>Eventos…</button></div>
+          <div class="tool-row"><button class="tool-main" onclick={() => invoke("open_panel", { id: "pinned_setup", title: "Siempre visible" })}>Siempre visible…</button></div>
           <div class="tool-row"><button class="tool-main" onclick={() => invoke("open_panel", { id: "comidas_setup", title: "Comidas" })}>Comidas…</button></div>
           <div class="tool-row"><button class="tool-main" onclick={exportConfig}>Exportar configuración</button><button class="tool-main" onclick={importConfig}>Importar</button></div>
+          {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
+        </div>
+      {:else if clockCard}
+        <div class="content">
+          {#if pinned.clock || !pinned.calendar}<h1>{timeText}</h1>{/if}{#if pinned.calendar || !pinned.clock}<p class="subtitle">{dateText}</p>{/if}
+        </div>
+      {:else if pinnedSetup}
+        <div class="content tool" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="presentation">
+          {#if pinnedCfg}
+            <div class="tool-row"><span class="app-name">Hora en la cápsula</span><button class="tool-main" onclick={() => savePinned((v) => v.clock = !v.clock)}>{pinnedCfg.pinned.clock ? "Sí" : "No"}</button></div>
+            <div class="tool-row"><span class="app-name">Fecha en la tarjeta</span><button class="tool-main" onclick={() => savePinned((v) => v.calendar = !v.calendar)}>{pinnedCfg.pinned.calendar ? "Sí" : "No"}</button></div>
+            <span class="na">La tarjeta de hora y fecha se abre con su atajo (Ctrl+Alt+H).</span>
+          {/if}
           {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
         </div>
       {:else if lookSetup}
@@ -558,6 +599,7 @@
   :global(body) { user-select: none; }
   .island { position: relative; width: 420px; height: 200px; margin: 0 auto; display: flex; justify-content: center; align-items: flex-start; contain: layout paint; }
   .capsule { pointer-events: none; position: absolute; z-index: 2; top: 0; width: 180px; height: 36px; border-radius: 0 0 20px 20px; background: var(--ib-bg, var(--ib-color-surface-container-highest)); box-shadow: var(--ib-box-shadow, none); transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
+  .capsule .clock { display: block; font-style: normal; font-size: 13px; line-height: 36px; text-align: center; color: var(--ib-color-on-surface); }
   .capsule span { display: block; width: 32px; height: 4px; margin: 8px auto; border-radius: 10px; background: var(--ib-color-primary); }
   .card { position: absolute; top: 0; left: 10px; width: 400px; height: 180px; display: flex; align-items: center; gap: 18px; padding: 52px 44px 16px; background: var(--ib-bg, var(--ib-color-surface-container)); border: var(--ib-border-width, 1px) solid var(--ib-border-color, var(--ib-color-outline-variant)); border-radius: 0 0 28px 28px; box-shadow: var(--ib-box-shadow, 0 16px 38px color-mix(in srgb, var(--ib-color-shadow) 30%, transparent)); opacity: 0; transform: translateY(-12px) scale(.96); transform-origin: top center; transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
   .expanded .card { opacity: 1; transform: translateY(0) scale(1); }

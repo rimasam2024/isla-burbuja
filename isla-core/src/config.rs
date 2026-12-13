@@ -212,6 +212,8 @@ pub struct ShortcutsConfig {
     pub launcher: String,
     pub clipboard: String,
     pub settings: String,
+    /// Hora y fecha.
+    pub clock: String,
 }
 
 impl Default for ShortcutsConfig {
@@ -221,6 +223,7 @@ impl Default for ShortcutsConfig {
             launcher: "ctrl+alt+l".into(),
             clipboard: "ctrl+alt+v".into(),
             settings: "ctrl+alt+o".into(),
+            clock: "ctrl+alt+h".into(),
         }
     }
 }
@@ -314,7 +317,13 @@ impl IslandConfig {
             }
         }
         let sc = &self.desktop.shortcuts;
-        let all = [&sc.controls, &sc.launcher, &sc.clipboard, &sc.settings];
+        let all = [
+            &sc.controls,
+            &sc.launcher,
+            &sc.clipboard,
+            &sc.settings,
+            &sc.clock,
+        ];
         for (i, shortcut) in all.iter().enumerate() {
             if !shortcut_is_valid(shortcut) {
                 return bad(format!(
