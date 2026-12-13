@@ -6,6 +6,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ### Fase 2b — Esquema de personalización (en curso)
 
+- Escritorio: selector de pantalla en Ajustes (solo con más de un monitor): el botón «Pantalla» alterna entre la principal y cada monitor, guarda `desktop.monitor`/`monitor_name` y recoloca la isla con la posición de ese monitor. Reutiliza `list_monitors` y `set_config`, que ya existían en el backend. Verificado en Windows con dos monitores.
+
+- Escritorio: la tarjeta de multimedia (YouTube, Spotify…) tiene un slider de volumen del sistema junto al nombre de la app (reutiliza `get_levels`/`set_level`). Probado a mano por el usuario en Windows.
+
 - Inicio automático: el escritorio se registra para iniciar con el sistema la primera vez que se abre (`tauri-plugin-autostart`, verificado en Windows), y Android añade `BootReceiver` (arranque y actualización) para la superposición de respaldo; el servicio de accesibilidad ya arrancaba solo. Instalador de Windows (NSIS por usuario, sin administrador) con `tools/instalar-pc.ps1`. Sin verificar: instalación completa con el `.exe` y el arranque tras reiniciar el móvil.
 
 - Android: botones del transporte multimedia dibujados (círculo principal de play/pausa con animación al pulsar, anterior/siguiente tonales), botón de enviar respuesta y accesos inferiores en forma de píldora; el progreso usa un punto en lugar de una flecha. Corregido: la isla no reaparecía al desbloquear hasta el siguiente evento (`USER_PRESENT` llega antes de que `isKeyguardLocked` cambie). Instalación: `tools/instalar-android.ps1` compila una APK release firmada con clave propia (`keystore.properties`, fuera de git) y la instala por adb; guía en el README. Sin verificar: instalación desde Releases en otros móviles.
