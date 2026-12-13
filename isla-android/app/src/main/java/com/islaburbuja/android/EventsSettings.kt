@@ -63,7 +63,7 @@ fun EventsSettings(config: IslandConfig, onChange: (IslandConfig) -> Unit) {
                     modifier = Modifier.padding(start = 8.dp),
                 )
             }
-            if (selected == e.kind) EventEditor(e, tab, { tab = it }, onPreview = { sample -> sample?.let { SystemEventsReceiver.send(context, it) } }) { onChange(config.withEvent(it)) }
+            if (selected == e.kind) EventEditor(e, tab, { tab = it }, onPreview = { sample -> ConfigStore.save(context, config); sample?.let { SystemEventsReceiver.send(context, it) } }) { onChange(config.withEvent(it)) }
         }
     }
 }

@@ -212,6 +212,7 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
 
     /** Ejecuta la acción que la configuración asigna al gesto (`tap`, `double_tap`, `swipe_left`…). */
     private fun performGesture(gesture: String) {
+        Haptics.play(this, config.haptics, HapticMoment.GESTURE)
         // Desplegada y con varias pestañas, deslizar a los lados cambia de pestaña.
         if (snapshot?.mode == IslandMode.EXPANDED && (snapshot?.tabs?.size ?: 0) > 1 && (gesture == "swipe_left" || gesture == "swipe_right")) {
             updateSnapshot(engine.input(if (gesture == "swipe_left") UserInput.NEXT else UserInput.PREVIOUS, System.currentTimeMillis().toULong()))
@@ -319,7 +320,12 @@ class IslandOverlayService : AccessibilityService(), LifecycleOwner, SavedStateR
     }
 
     private fun updateSnapshot(value: uniffi.isla_core.IslandSnapshot) {
+        val before = snapshot?.mode
         snapshot = value
+        if (before != null && before != value.mode) {
+            if (value.mode == IslandMode.EXPANDED) Haptics.play(this, config.haptics, HapticMoment.OPEN)
+            else if (before == IslandMode.EXPANDED) Haptics.play(this, config.haptics, HapticMoment.CLOSE)
+        }
         render()
         handler.removeCallbacks(timer)
         value.nextDeadlineMs?.toLong()?.let { deadline ->

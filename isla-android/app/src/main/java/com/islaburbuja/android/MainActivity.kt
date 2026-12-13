@@ -40,6 +40,13 @@ import uniffi.isla_core.Placement
 import uniffi.isla_core.ThemeMode
 
 class MainActivity : ComponentActivity() {
+    @Volatile private var haptics: uniffi.isla_core.HapticsConfig? = null
+
+    /** Vibración al soltar un toque dentro de los ajustes (interruptor «En la app»). */
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_UP) haptics?.let { Haptics.play(this, it, HapticMoment.IN_APP) }
+        return super.dispatchTouchEvent(ev)
+    }
     private lateinit var systemEventsReceiver: SystemEventsReceiver
     private lateinit var systemWatchers: SystemWatchers
     private var pendingImport: ((uniffi.isla_core.IslandConfig) -> Unit)? = null
@@ -74,6 +81,7 @@ class MainActivity : ComponentActivity() {
         val initial = ConfigStore.load(this)
         setContent {
             var config by remember { mutableStateOf(initial) }
+            androidx.compose.runtime.SideEffect { haptics = config.haptics }
             pendingImport = { config = it }
             IslandTheme(config) {
               // Sin Surface el texto usa el color por defecto y el fondo es el de la ventana: puede quedar ilegible.
@@ -130,6 +138,7 @@ class MainActivity : ComponentActivity() {
                     CalibrationControl("Ancho", landscape.widthDp, 40f..300f) { setLandscape(landscape.copy(widthDp = it)) }
                     CalibrationControl("Alto", landscape.heightDp, 16f..100f) { setLandscape(landscape.copy(heightDp = it)) }
                     LookSettings(config) { config = it }
+                    HapticsSettings(config) { config = it }
                     EventsSettings(config) { config = it }
                     Text("Gestos", style = MaterialTheme.typography.titleMedium)
                     val gestures = config.android.gestures

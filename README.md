@@ -28,7 +28,7 @@ Isla dinámica propia para **Android, Windows, macOS y Linux** (iOS en la Fase 8
 Detalle y criterios de aceptación en el [Roadmap](docs/ROADMAP.md#fase-2b--personalización-total-y-catálogo-completo-de-eventos).
 - *Hecho:* esquema JSON versionado, perfiles por pantalla, apariencia (día/noche, borde, sombra, glow, degradado, efecto al tocar) y animaciones (fruta/robot, rebote, duración, «Disminuir animaciones»), en Android y escritorio.
 - **Vista previa en vivo** con botón «Animar» en los ajustes.
-- **Hápticos granulares** en Android y **visibilidad por aplicación** (lista de apps y reglas por proceso en escritorio).
+- **Visibilidad por aplicación** (hápticos de Android ya hechos, sin probar en móvil) (lista de apps y reglas por proceso en escritorio).
 - **Eventos de sistema que faltan:** hotspot, VPN, auriculares, modo de sonido, No molestar, brillo adaptativo, tema oscuro, giro automático, batería baja con umbral y batería de periféricos.
 - **Editor de 4 pestañas por evento** (*hecho el editor que guarda la configuración; el motor ya respeta activado/desactivado y el umbral de batería; el color y el icono ya se aplican a la cápsula; falta lado, movimiento y animación de entrada, la vista previa y detectar los eventos nuevos*): contenido y movimiento, icono (estilo, forma, efecto), color día/noche y 11 animaciones de entrada.
 - **Linux:** capa nativa, CI y empaquetado (AppImage y `.deb`).
