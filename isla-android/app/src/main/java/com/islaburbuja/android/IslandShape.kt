@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -65,6 +66,7 @@ fun IslandShape(
     onCardAction: (String) -> Unit = {},
     onUtility: (String) -> Unit = {},
     eventLook: uniffi.isla_core.EventConfig? = null,
+    entryKey: Long = 0L,
     onInput: (UserInput) -> Unit = {},
 ) {
     val look = LocalIslandLook.current
@@ -117,9 +119,19 @@ fun IslandShape(
             }, onDragCancel = { distance = 0f })
         }
     val veil = pressed && touch == TouchEffect.RIPPLE
+    val entry = eventLook?.entry ?: uniffi.isla_core.EntryAnimation.NONE
+    val entryProgress = remember { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(entryKey, entry) {
+        if (entry == uniffi.isla_core.EntryAnimation.NONE || look?.animation?.reduce == true) { entryProgress.snapTo(1f); return@LaunchedEffect }
+        entryProgress.snapTo(0f)
+        val ms = (700 * (look?.animation?.durationPercent?.toInt() ?: 100) / 100).coerceIn(200, 2100)
+        entryProgress.animateTo(1f, androidx.compose.animation.core.tween(ms, easing = androidx.compose.animation.core.LinearEasing))
+    }
+    val entryColor = eventLook?.color?.resolve(look?.dark ?: false, MaterialTheme.colorScheme.primary) ?: MaterialTheme.colorScheme.primary
     val shapeModifier = modifier.then(gestures)
         .graphicsLayer { scaleX = pulse; scaleY = pulse }
         .drawWithContent { drawContent(); if (veil) drawRect(Color.White.copy(alpha = 0.14f)) }
+        .entryEffect(entry, entryColor, eventGlyph(event)) { entryProgress.value }
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
     val glyph = eventGlyph(event)

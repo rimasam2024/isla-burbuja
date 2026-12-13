@@ -5,7 +5,7 @@
   import { fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
 
-  type EvLook = { color: { source: "system" | "custom"; day_argb: number; night_argb: number }; icon: { style: string; shape: string; effect: string } };
+  type EvLook = { color: { source: "system" | "custom"; day_argb: number; night_argb: number }; icon: { style: string; shape: string; effect: string }; entry?: string };
   type Tab = { id: string; slot: string; label: string; selected: boolean };
   type Snapshot = { mode: "idle" | "mini" | "compact" | "expanded"; tabs: Tab[]; current: { id: string; updated_ms: number; event: Record<string, unknown>; look?: EvLook } | null; queued: number };
   let snapshot = $state<Snapshot>({ mode: "idle", tabs: [], current: null, queued: 0 });
@@ -49,6 +49,12 @@
     const fg = filled ? "var(--ib-color-surface)" : hex;
     const image = l.icon.effect === "hue" ? `linear-gradient(135deg, ${hex}, color-mix(in srgb, ${hex} 40%, #ff4dff))` : effectImage[l.icon.effect];
     return `background-color:${bg};${image ? `background-image:${image};` : ""}color:${fg};border-radius:${shapeRadius[l.icon.shape] ?? "35%"};padding:2px 7px;`;
+  });
+  let entryName = $derived(snapshot.current?.look?.entry ?? "none");
+  let entryColor = $derived.by(() => {
+    const c = snapshot.current?.look?.color;
+    if (!c || c.source === "system") return "var(--ib-color-primary)";
+    return "#" + ((dark ? c.night_argb : c.day_argb) & 0xffffff).toString(16).padStart(6, "0");
   });
   let progress = $derived(Number(snapshot.current?.event.fraction ?? 0));
   let artworks = $state<Record<string, string | null>>({});
@@ -329,7 +335,7 @@
   <div class="capsule" aria-hidden="true"><span></span></div>
   {#if snapshot.mode === "mini"}<div class="indicator" aria-label="Hay contenido activo"></div>{/if}
   {#if snapshot.current && snapshot.mode === "compact"}
-    <div class="compact-content"><span class="icon" style={badgeStyle}>{icon === "media" ? "♫" : icon === "call" ? "☎" : "●"}</span><span>{title}</span></div>
+    <div class="compact-content"><span class="icon" style={badgeStyle}>{icon === "media" ? "♫" : icon === "call" ? "☎" : "●"}</span><span>{title}</span>{#if entryName !== "none"}{#key snapshot.current?.updated_ms}<span class="entry entry-{entryName}" style="--entry-color:{entryColor}" aria-hidden="true"></span>{/key}{/if}</div>
   {/if}
   {#if snapshot.current && snapshot.mode === "expanded"}
     <section class="card" class:media={media !== null}>
@@ -552,7 +558,29 @@
   .expanded .capsule { opacity: 0; transform: translateY(-8px); }
   .compact .capsule, .mini .capsule { opacity: 0; transform: translateY(-8px); }
   .compact-content { display: flex; align-items: center; gap: 10px; max-width: 290px; margin-top: 6px; padding: 9px 18px; border-radius: 0 0 18px 18px; background: var(--ib-bg, var(--ib-color-surface-container)); box-shadow: var(--ib-box-shadow, none); color: var(--ib-color-on-surface); }
-  .compact-content > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .compact-content { position: relative; }
+  .entry { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; animation-duration: 700ms; animation-fill-mode: forwards; animation-timing-function: ease-out; }
+  .entry-sparks { background: radial-gradient(circle, var(--entry-color) 0 2px, transparent 3px) 0 0 / 22px 22px; animation-name: entry-burst; }
+  .entry-radar { background: conic-gradient(from 0deg, transparent 0 75%, var(--entry-color)); animation-name: entry-spin; animation-timing-function: linear; }
+  .entry-ripple::before, .entry-ripple::after { content: ""; position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; margin: -10px; border: 2px solid var(--entry-color); border-radius: 50%; animation: entry-ring 700ms ease-out forwards; }
+  .entry-ripple::after { animation-delay: 140ms; opacity: 0; }
+  .entry-halo { background: radial-gradient(circle, var(--entry-color), transparent 70%); animation-name: entry-pulse; }
+  .entry-pixels { background: repeating-conic-gradient(var(--entry-color) 0 25%, transparent 0 50%) 0 0 / 10px 10px; animation-name: entry-fade; animation-timing-function: steps(6); }
+  .entry-glyph::before { content: "●"; position: absolute; left: 50%; top: 50%; color: var(--entry-color); font-size: 20px; transform: translate(-50%, -50%); animation: entry-glyph 700ms ease-out forwards; }
+  .entry-vice { background: linear-gradient(110deg, transparent 20%, #ff2ea6 40%, #00e5ff 60%, transparent 80%) -100% 0 / 300% 100%; animation-name: entry-sweep; }
+  .entry-gemini { background: linear-gradient(110deg, transparent 15%, #4285f4 35%, #9b72cb 55%, #d96570 75%, transparent 90%) -100% 0 / 300% 100%; animation-name: entry-sweep; }
+  .entry-halftone { background: radial-gradient(circle, var(--entry-color) 0 30%, transparent 32%) 0 0 / 12px 12px; animation-name: entry-burst; }
+  .entry-outline { box-shadow: inset 0 0 0 4px var(--entry-color); animation-name: entry-outline; }
+  @keyframes entry-burst { from { transform: scale(0.3); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
+  @keyframes entry-spin { from { transform: rotate(0deg); opacity: 0.9; } to { transform: rotate(360deg); opacity: 0; } }
+  @keyframes entry-ring { from { transform: scale(0.2); opacity: 0.9; } to { transform: scale(12); opacity: 0; } }
+  @keyframes entry-pulse { 0% { opacity: 0; transform: scale(0.6); } 40% { opacity: 0.8; } 100% { opacity: 0; transform: scale(1.3); } }
+  @keyframes entry-fade { from { opacity: 0.8; } to { opacity: 0; } }
+  @keyframes entry-glyph { from { transform: translate(-50%, -50%) scale(1); opacity: 1; } to { transform: translate(-50%, -50%) scale(6); opacity: 0; } }
+  @keyframes entry-sweep { from { background-position: 100% 0; opacity: 0.9; } to { background-position: -100% 0; opacity: 0; } }
+  @keyframes entry-outline { from { opacity: 1; box-shadow: inset 0 0 0 6px var(--entry-color); } to { opacity: 0; box-shadow: inset 0 0 0 0 var(--entry-color); } }
+  @media (prefers-reduced-motion: reduce) { .entry { display: none; } }
+  .compact-content > span:not(.entry):not(.icon) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .indicator { pointer-events: none; position: absolute; top: 8px; width: 36px; height: 8px; border-radius: 9px; background: var(--ib-color-primary); }
   .icon { width: 28px; height: 28px; flex: 0 0 auto; display: grid; place-items: center; color: var(--ib-color-on-primary-container); background: var(--ib-color-primary-container); border-radius: 50%; }
   .large { width: 64px; height: 64px; font-size: 30px; border-radius: 18px; }
