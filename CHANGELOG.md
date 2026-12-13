@@ -4,6 +4,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+## [0.1.1] — Windows
+
+Instalador de Windows con el slider de volumen en la tarjeta de multimedia, el selector de pantalla en Ajustes y el arreglo de los atajos globales (un atajo ocupado ya no deja sin registrar los demás). El resto de cambios de la Fase 2b sigue en la sección siguiente.
+
 ### Fase 2b — Esquema de personalización (en curso)
 
 - Escritorio: selector de pantalla en Ajustes (solo con más de un monitor): el botón «Pantalla» alterna entre la principal y cada monitor, guarda `desktop.monitor`/`monitor_name` y recoloca la isla con la posición de ese monitor. Reutiliza `list_monitors` y `set_config`, que ya existían en el backend. Verificado en Windows con dos monitores.
