@@ -48,7 +48,7 @@ fun <T> SegmentedChoice(options: List<Pair<T, String>>, selected: T, modifier: M
                 selected = value == selected,
                 onClick = { onSelect(value) },
                 shape = SegmentedButtonDefaults.itemShape(index, options.size),
-                label = { Text(label, maxLines = 1) },
+                label = { Text(label, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium) },
             )
         }
     }

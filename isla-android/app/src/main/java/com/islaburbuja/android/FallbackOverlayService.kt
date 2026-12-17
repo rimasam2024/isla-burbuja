@@ -80,6 +80,8 @@ class FallbackOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwne
         savedController.performAttach()
         savedController.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        // Con el servicio de accesibilidad conectado esta isla de respaldo sobra: evita dos islas superpuestas.
+        if (IslandOverlayService.connected) { stopSelf(); return }
         config = ConfigStore.load(this)
         engine = IslandEngine(config.behavior).also { it.setEvents(config.events, System.currentTimeMillis().toULong()) }
         snapshot = engine.snapshot(System.currentTimeMillis().toULong())

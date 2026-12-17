@@ -104,12 +104,12 @@ class MainActivity : ComponentActivity() {
                 ) {
                     val current = screen
                     if (current == null) {
-                        Text("Isla Burbuja", style = MaterialTheme.typography.headlineMedium)
+                        Text("Isla Burbuja", style = MaterialTheme.typography.headlineLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                         SettingsHome { screen = it }
                     } else {
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             OutlinedButton(onClick = { screen = null }) { Text("\u2039 Atrás") }
-                            Text(SETTINGS_SECTIONS.first { it.first == current }.second, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 12.dp))
+                            Text(SETTINGS_SECTIONS.first { it.first == current }.second, style = MaterialTheme.typography.headlineSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, modifier = Modifier.padding(start = 12.dp))
                         }
                         when (current) {
                             "look" -> LookScreen(config) { config = it }
@@ -146,7 +146,7 @@ class MainActivity : ComponentActivity() {
                 contentAlignment = androidx.compose.ui.Alignment.Center,
             ) {
                 val p = Profiles.placement(config, uniffi.isla_core.Orientation.PORTRAIT)
-                IslandShape(config.android.style, uniffi.isla_core.IslandMode.COMPACT, config.theme.motion, Modifier.size(p.widthDp.dp.coerceAtLeast(120.dp), p.heightDp.dp.coerceAtLeast(32.dp)), title = "Vista previa", pinned = config.pinned)
+                IslandShape(config.android.style, uniffi.isla_core.IslandMode.COMPACT, config.theme.motion, Modifier.size(p.widthDp.dp.coerceAtLeast(120.dp), p.heightDp.dp.coerceAtLeast(32.dp)), title = "Isla", pinned = config.pinned)
             }
             SettingsGroup("Estilo de la isla") {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -223,7 +223,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         val enabled = Secure.getString(contentResolver, Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
             .split(':').any { it.equals(ComponentName(this, IslandOverlayService::class.java).flattenToString(), ignoreCase = true) }
-        if (enabled && IslandOverlayService.connected) {
+        if (enabled || IslandOverlayService.connected) {
             stopService(Intent(this, FallbackOverlayService::class.java))
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && Settings.canDrawOverlays(this)) {
             startService(Intent(this, FallbackOverlayService::class.java))
