@@ -17,8 +17,8 @@ android {
         applicationId = "com.islaburbuja.android"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.0.1"
+        versionCode = 2
+        versionName = "0.1.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Solo las ABI para las que se compila isla-core.
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
