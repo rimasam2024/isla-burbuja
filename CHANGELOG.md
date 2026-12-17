@@ -4,6 +4,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+## [0.1.3] — Windows y Android
+
+Modos de superficie (opaco, translúcido y transparente) en escritorio y Android, y temas de color en Android.
+
+- Android: modos de superficie opaco, translúcido (opacidad 20–95 %) y transparente (sin fondo, con sombra en el texto y sin sombra de elevación) que se aplican a la isla; temas de color predefinidos (Violeta, Océano, Menta, Ámbar, Rosa, Grafito, más «Sistema») en Aspecto; vista previa de la isla sobre un fondo de color; ajustes de Aspecto rediseñados con segmentos, interruptores, muestras de color y grupos tonales (`SettingsUi.kt`), y tarjetas de inicio de Ajustes con borde tonal. Se quita el deslizador de opacidad del color propio (lo sustituye la opacidad de la superficie). Compila con `assembleDebug`; sin probar en un móvil ni en tema claro.
+
 - Escritorio: modos de superficie en Ajustes → Apariencia: opaco, translúcido (fondo semitransparente con opacidad 20–95 %) y transparente (sin fondo, con sombra de texto para leerse). Nuevo `appearance.surface` en el esquema de `isla-core` (por defecto opaco; los archivos antiguos siguen valiendo) y variables `--ib-bg`, `--ib-text-shadow` y `--ib-sheen`. Tests de `css_look` y `cargo check` del escritorio pasan. Es transparencia del color del fondo, no desenfoque del escritorio (eso requeriría efectos de ventana de Windows). Sin probar en la ventana real; Android aún no lee el campo.
 
 ## [0.1.2] — Windows

@@ -73,6 +73,37 @@ fun IslandShape(
     onInput: (UserInput) -> Unit = {},
 ) {
     val look = LocalIslandLook.current
+    val transparent = look?.appearance?.surface?.mode == uniffi.isla_core.SurfaceMode.TRANSPARENT
+    val style0 = androidx.compose.material3.LocalTextStyle.current
+    androidx.compose.material3.ProvideTextStyle(if (transparent) style0.merge(androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.75f), androidx.compose.ui.geometry.Offset(0f, 2f), 6f))) else style0) {
+        IslandShapeBody(style = style, mode = mode, motion = motion, modifier = modifier, title = title, subtitle = subtitle, event = event, onMediaAction = onMediaAction, onReply = onReply, onFocusable = onFocusable, onGesture = onGesture, tabs = tabs, onSelectTab = onSelectTab, onStepTab = onStepTab, onCardAction = onCardAction, onUtility = onUtility, eventLook = eventLook, entryKey = entryKey, pinned = pinned, onInput = onInput)
+    }
+}
+
+@Composable
+private fun IslandShapeBody(
+    style: AndroidStyle,
+    mode: IslandMode,
+    motion: MotionStyle,
+    modifier: Modifier = Modifier,
+    title: String = "Isla Burbuja",
+    subtitle: String = "",
+    event: IslandEvent? = null,
+    onMediaAction: (String, String) -> Unit = { _, _ -> },
+    onReply: (String, String) -> Unit = { _, _ -> },
+    onFocusable: (Boolean) -> Unit = {},
+    onGesture: ((String) -> Unit)? = null,
+    tabs: List<TabItem> = emptyList(),
+    onSelectTab: (String) -> Unit = {},
+    onStepTab: (Boolean) -> Unit = {},
+    onCardAction: (String) -> Unit = {},
+    onUtility: (String) -> Unit = {},
+    eventLook: uniffi.isla_core.EventConfig? = null,
+    entryKey: Long = 0L,
+    pinned: uniffi.isla_core.PinnedConfig = DEFAULT_PINNED,
+    onInput: (UserInput) -> Unit = {},
+) {
+    val look = LocalIslandLook.current
     val tokens = (if (look != null) animatedMotion(motion, look.animation) else motionTokens(motion)).spatialDefault
     var pressed by remember { mutableStateOf(false) }
     val touch = look?.appearance?.touchEffect
@@ -146,9 +177,9 @@ fun IslandShape(
         Surface(
             modifier = shapeModifier.islandDecor(look, expandedShape, primary, pressed),
             shape = expandedShape,
-            color = look?.appearance?.background?.resolve(look.dark, MaterialTheme.colorScheme.surface) ?: MaterialTheme.colorScheme.surface,
+            color = look.surfaceColor(MaterialTheme.colorScheme.surface),
             contentColor = MaterialTheme.colorScheme.onSurface,
-            tonalElevation = 4.dp,
+            tonalElevation = if (look.isSolid()) 4.dp else 0.dp,
         ) {
             val card = CardData(currentId(tabs, event), title, subtitle, event)
             androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().cutoutGradient(look)) {
@@ -201,9 +232,9 @@ fun IslandShape(
             Surface(
                 modifier = Modifier.fillMaxWidth(if (active) 1f else 0.7f).fillMaxHeight(if (active) 1f else 0.8f).islandDecor(look, pill, primary, pressed),
                 shape = pill,
-                color = look?.appearance?.background?.resolve(look.dark, MaterialTheme.colorScheme.surface) ?: MaterialTheme.colorScheme.surface,
+                color = look.surfaceColor(MaterialTheme.colorScheme.surface),
                 contentColor = MaterialTheme.colorScheme.onSurface,
-                tonalElevation = 4.dp,
+                tonalElevation = if (look.isSolid()) 4.dp else 0.dp,
             ) {
                 androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().cutoutGradient(look))
                 if (active) Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -221,7 +252,7 @@ fun IslandShape(
                 shape = RoundedCornerShape(percent = 50),
                 color = if (active) primary else MaterialTheme.colorScheme.surface,
                 contentColor = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                tonalElevation = 4.dp,
+                tonalElevation = if (look.isSolid()) 4.dp else 0.dp,
             ) {
                 if (active) androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { EventBadge(glyph, eventLook) }
             }

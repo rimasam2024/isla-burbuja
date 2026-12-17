@@ -12,6 +12,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -136,34 +139,33 @@ class MainActivity : ComponentActivity() {
     @androidx.compose.runtime.Composable
     private fun LookScreen(config: uniffi.isla_core.IslandConfig, set: (uniffi.isla_core.IslandConfig) -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Estilo", style = MaterialTheme.typography.titleMedium)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AndroidStyle.values().forEach { style ->
-                    OutlinedButton(onClick = { set(config.copy(android = config.android.copy(style = style))) }) {
-                        Text((if (config.android.style == style) "● " else "") + style.label(), maxLines = 1, softWrap = false)
+            // Vista previa sobre un fondo con color para que se note la transparencia.
+            androidx.compose.foundation.layout.Box(
+                Modifier.fillMaxWidth().height(96.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary))),
+                contentAlignment = androidx.compose.ui.Alignment.Center,
+            ) {
+                val p = Profiles.placement(config, uniffi.isla_core.Orientation.PORTRAIT)
+                IslandShape(config.android.style, uniffi.isla_core.IslandMode.COMPACT, config.theme.motion, Modifier.size(p.widthDp.dp.coerceAtLeast(120.dp), p.heightDp.dp.coerceAtLeast(32.dp)), title = "Vista previa", pinned = config.pinned)
+            }
+            SettingsGroup("Estilo de la isla") {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AndroidStyle.values().forEach { style ->
+                        androidx.compose.material3.FilterChip(config.android.style == style, { set(config.copy(android = config.android.copy(style = style))) }, { Text(style.label(), maxLines = 1, softWrap = false) })
                     }
                 }
             }
-            Text("Tema", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ThemeMode.values().forEach { mode ->
-                    OutlinedButton(onClick = { set(config.copy(theme = config.theme.copy(mode = mode))) }) { Text((if (config.theme.mode == mode) "● " else "") + mode.label()) }
-                }
-            }
-            Text("Origen del color")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ColorSource.values().forEach { source ->
-                    OutlinedButton(onClick = { set(config.copy(theme = config.theme.copy(colorSource = source))) }) { Text((if (config.theme.colorSource == source) "● " else "") + if (source == ColorSource.SYSTEM) "Sistema" else "Propio") }
-                }
-            }
-            Text("Color propio (solo con origen «Propio»)")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(0xFF6750A4.toInt(), 0xFF006C4C.toInt(), 0xFF984061.toInt(), 0xFF0061A4.toInt()).forEach { seed ->
-                    Button(
-                        onClick = { set(config.copy(theme = config.theme.copy(customSeedArgb = seed.toUInt()))) },
-                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = androidx.compose.ui.graphics.Color(seed)),
-                    ) { Text("●") }
-                }
+            SettingsGroup("Tema y color de los botones") {
+                SegmentedChoice(ThemeMode.values().map { it to it.label() }, config.theme.mode) { mode -> set(config.copy(theme = config.theme.copy(mode = mode))) }
+                val seed = config.theme.customSeedArgb.toLong() or 0xFF000000L
+                SwatchRow(
+                    THEME_PRESETS,
+                    if (config.theme.colorSource == ColorSource.CUSTOM) seed else null,
+                    leading = {
+                        androidx.compose.material3.FilterChip(config.theme.colorSource == ColorSource.SYSTEM, { set(config.copy(theme = config.theme.copy(colorSource = ColorSource.SYSTEM))) }, { Text("Sistema") })
+                    },
+                ) { argb -> set(config.copy(theme = config.theme.copy(colorSource = ColorSource.CUSTOM, customSeedArgb = argb.toUInt()))) }
+                Text("El color elegido genera los botones, las barras y los iconos de la app y de la isla.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             LookSettings(config, set)
         }
