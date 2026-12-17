@@ -4,6 +4,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+## [0.1.2] — Windows
+
+- Escritorio: rediseño visual de la isla sin cambiar su geometría (420×200) ni su lógica. Iconos propios en SVG (`src/lib/Icon.svelte`) en lugar de emojis, escala tipográfica con cifras tabulares, tarjeta con reflejo suave, carátula con halo del color del tema, reproductor con tiempos junto a la barra y botón de play grande, deslizadores con trazo relleno, interruptores y segmentos en Ajustes, anillo de foco visible y fuera las etiquetas en mayúsculas. Nuevo panel «Temas y color de los botones» en Ajustes: seis temas predefinidos (Violeta, Océano, Menta, Ámbar, Rosa, Grafito), el color del sistema, un color propio, modo claro/oscuro y estilo del esquema. Usa `theme` de la configuración existente (sin cambios de esquema). Verificado en el navegador con el simulador (elegir un tema guarda la semilla); sin probar el cambio en caliente en la ventana real. Corregido: la tarjeta no se desplegaba con animación (aparecía ya abierta porque se crea con la clase `expanded` puesta); ahora crece desde el tamaño de la cápsula con los resortes del tema y se recoge al cerrarse. Todos los colores siguen saliendo de los tokens `--ib-*`. Verificado en el navegador con un simulador de Tauri (tema oscuro; tarjetas de multimedia, aviso, sistema, controles, lanzador, portapapeles, ajustes, apariencia, eventos y hora); sin verificar en la ventana real de Tauri, en tema claro ni con colores propios.
+
 ## [0.1.1] — Windows
 
 Instalador de Windows con el slider de volumen en la tarjeta de multimedia, el selector de pantalla en Ajustes y el arreglo de los atajos globales (un atajo ocupado ya no deja sin registrar los demás). El resto de cambios de la Fase 2b sigue en la sección siguiente.
