@@ -5,7 +5,8 @@ use std::fmt::Write;
 
 use crate::config::{ColorSource, MotionStyle};
 use crate::schema::{
-    AnimationConfig, AppearanceConfig, BounceLevel, DayNightColor, ExpansionStyle, TouchEffect,
+    AnimationConfig, AppearanceConfig, BounceLevel, DayNightColor, ExpansionStyle, SurfaceMode,
+    TouchEffect,
 };
 use crate::theme::{motion_tokens, MotionTokens, SpringToken};
 
@@ -93,11 +94,29 @@ fn day_night_css(color: &DayNightColor, dark: bool, system_var: &str) -> String 
 #[uniffi::export]
 pub fn css_look(appearance: AppearanceConfig, animation: AnimationConfig, dark: bool) -> String {
     let mut css = String::from(":root {\n");
-    let _ = writeln!(
-        css,
-        "  --ib-bg: {};",
-        day_night_css(&appearance.background, dark, "--ib-color-surface-container")
-    );
+    let solid = day_night_css(&appearance.background, dark, "--ib-color-surface-container");
+    let (bg, text_shadow) = match appearance.surface.mode {
+        SurfaceMode::Solid => (solid, "none".to_string()),
+        SurfaceMode::Translucent => (
+            format!(
+                "color-mix(in srgb, {solid} {}%, transparent)",
+                appearance.surface.opacity_percent
+            ),
+            "none".to_string(),
+        ),
+        SurfaceMode::Transparent => (
+            "transparent".to_string(),
+            "0 1px 3px rgba(0, 0, 0, 0.75), 0 0 10px rgba(0, 0, 0, 0.45)".to_string(),
+        ),
+    };
+    let _ = writeln!(css, "  --ib-bg: {bg};");
+    let _ = writeln!(css, "  --ib-text-shadow: {text_shadow};");
+    let sheen = if appearance.surface.mode == SurfaceMode::Transparent {
+        "none"
+    } else {
+        "linear-gradient(180deg, color-mix(in srgb, var(--ib-color-on-surface) 7%, transparent), transparent 46%)"
+    };
+    let _ = writeln!(css, "  --ib-sheen: {sheen};");
     let border = &appearance.border;
     let _ = writeln!(
         css,

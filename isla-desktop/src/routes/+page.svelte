@@ -190,9 +190,10 @@
   let lookSetup = $derived(icon === "provider" && card.provider === "look_setup");
   type DayNight = { source: "system" | "custom"; day_argb: number; night_argb: number };
   type Look = {
-    appearance: { background: DayNight; border: { enabled: boolean }; shadow: { enabled: boolean }; glow: { enabled: boolean } };
+    appearance: { background: DayNight; surface: { mode: "solid" | "translucent" | "transparent"; opacity_percent: number }; border: { enabled: boolean }; shadow: { enabled: boolean }; glow: { enabled: boolean } };
     animation: { expansion: "fruit" | "robot"; bounce: "none" | "normal" | "high" | "max"; duration_percent: number; reduce: boolean };
   };
+  const surfaceModes = [["solid", "Opaco"], ["translucent", "Translúcido"], ["transparent", "Transparente"]] as const;
   const bounceLevels = ["none", "normal", "high", "max"] as const;
   const bounceLabels = { none: "Ninguno", normal: "Normal", high: "Alto", max: "Máx." };
   let look = $state<(Look & Record<string, unknown>) | null>(null);
@@ -531,6 +532,15 @@
                 <input type="color" aria-label="Color de día" value={argbToHex(look.appearance.background.day_argb)} onchange={(e) => saveLook((v) => v.appearance.background.day_argb = hexToArgb(e.currentTarget.value, v.appearance.background.day_argb))} />
                 <input type="color" aria-label="Color de noche" value={argbToHex(look.appearance.background.night_argb)} onchange={(e) => saveLook((v) => v.appearance.background.night_argb = hexToArgb(e.currentTarget.value, v.appearance.background.night_argb))} />
               {/if}</div>
+            <div class="tool-row segmented" role="group" aria-label="Superficie">
+              {#each surfaceModes as [mode, label] (mode)}
+                <button class="tool-main seg" class:on={look.appearance.surface.mode === mode} aria-pressed={look.appearance.surface.mode === mode} onclick={() => saveLook((v) => v.appearance.surface.mode = mode)}>{label}</button>
+              {/each}</div>
+            {#if look.appearance.surface.mode === "translucent"}
+              <div class="tool-row"><span class="app-name">Opacidad</span>
+                <input type="range" min="20" max="95" step="5" value={look.appearance.surface.opacity_percent} style={`--p:${(look.appearance.surface.opacity_percent - 20) / 0.75}%`} aria-label="Opacidad del fondo" onchange={(e) => saveLook((v) => v.appearance.surface.opacity_percent = Number(e.currentTarget.value))} />
+                <span class="na">{look.appearance.surface.opacity_percent}%</span></div>
+            {/if}
             <div class="tool-row">
               <button class="tool-main chip" class:on={look.appearance.border.enabled} aria-pressed={look.appearance.border.enabled} onclick={() => saveLook((v) => v.appearance.border.enabled = !v.appearance.border.enabled)}>Borde</button>
               <button class="tool-main chip" class:on={look.appearance.shadow.enabled} aria-pressed={look.appearance.shadow.enabled} onclick={() => saveLook((v) => v.appearance.shadow.enabled = !v.appearance.shadow.enabled)}>Sombra</button>
@@ -705,7 +715,7 @@
   .indicator { pointer-events: none; position: absolute; top: 8px; width: 36px; height: 8px; border-radius: 9px; background: var(--ib-color-primary); }
 
   /* Tarjeta desplegada: un reflejo suave arriba, como el cristal de una burbuja */
-  .card { position: absolute; top: 0; left: 10px; width: 400px; height: 180px; display: flex; align-items: center; gap: 18px; padding: 52px 40px 16px; background-color: var(--ib-bg, var(--ib-color-surface-container)); background-image: linear-gradient(180deg, color-mix(in srgb, var(--ib-color-on-surface) 7%, transparent), transparent 46%); border: var(--ib-border-width, 1px) solid var(--ib-border-color, var(--ib-color-outline-variant)); border-radius: 0 0 32px 32px; box-shadow: var(--ib-box-shadow, 0 16px 38px color-mix(in srgb, var(--ib-color-shadow) 30%, transparent)); animation: unfold var(--ib-spring-spatial-default-ms, 380ms) var(--ib-spring-spatial-default, cubic-bezier(.2, 1.2, .4, 1)) backwards; }
+  .card { position: absolute; top: 0; left: 10px; width: 400px; height: 180px; display: flex; align-items: center; gap: 18px; padding: 52px 40px 16px; background-color: var(--ib-bg, var(--ib-color-surface-container)); background-image: var(--ib-sheen, linear-gradient(180deg, color-mix(in srgb, var(--ib-color-on-surface) 7%, transparent), transparent 46%)); text-shadow: var(--ib-text-shadow, none); border: var(--ib-border-width, 1px) solid var(--ib-border-color, var(--ib-color-outline-variant)); border-radius: 0 0 32px 32px; box-shadow: var(--ib-box-shadow, 0 16px 38px color-mix(in srgb, var(--ib-color-shadow) 30%, transparent)); animation: unfold var(--ib-spring-spatial-default-ms, 380ms) var(--ib-spring-spatial-default, cubic-bezier(.2, 1.2, .4, 1)) backwards; }
   /* Se despliega desde el tamaño de la cápsula (180×36) hasta la tarjeta; el recorte revela el contenido como una isla. */
   @keyframes unfold { from { clip-path: inset(0 calc(50% - 90px) calc(100% - 36px) calc(50% - 90px) round 0 0 20px 20px); opacity: 0; } 15% { opacity: 1; } to { clip-path: inset(0 0 0 0 round 0 0 32px 32px); opacity: 1; } }
   .expanded .capsule, .compact .capsule, .mini .capsule { opacity: 0; transform: translateY(-8px); }

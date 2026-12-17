@@ -94,3 +94,18 @@ fn css_look_combines_shadow_and_glow_or_none() {
     assert!(css.contains(", 0 0 12px 3px"));
     assert!(css.contains("--ib-reduce: 1;"));
 }
+
+#[test]
+fn css_look_surface_modes() {
+    let mut a = AppearanceConfig::default();
+    let css = css_look(a.clone(), AnimationConfig::default(), false);
+    assert!(css.contains("--ib-bg: var(--ib-color-surface-container);"));
+    assert!(css.contains("--ib-text-shadow: none;"));
+    a.surface = SurfaceConfig { mode: SurfaceMode::Translucent, opacity_percent: 55 };
+    assert!(css_look(a.clone(), AnimationConfig::default(), false)
+        .contains("--ib-bg: color-mix(in srgb, var(--ib-color-surface-container) 55%, transparent);"));
+    a.surface.mode = SurfaceMode::Transparent;
+    let css = css_look(a, AnimationConfig::default(), false);
+    assert!(css.contains("--ib-bg: transparent;"));
+    assert!(!css.contains("--ib-text-shadow: none;"));
+}

@@ -206,10 +206,41 @@ pub enum TouchEffect {
     Glow,
 }
 
+/// Opacidad del fondo de la isla.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum SurfaceMode {
+    /// Fondo opaco.
+    #[default]
+    Solid,
+    /// Fondo semitransparente (opacidad en `opacity_percent`).
+    Translucent,
+    /// Sin fondo: solo contenido, con sombra de texto para leerse.
+    Transparent,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
+#[serde(default)]
+pub struct SurfaceConfig {
+    pub mode: SurfaceMode,
+    /// Opacidad del fondo en modo translúcido (20 a 95).
+    pub opacity_percent: u32,
+}
+
+impl Default for SurfaceConfig {
+    fn default() -> Self {
+        Self {
+            mode: SurfaceMode::Solid,
+            opacity_percent: 60,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, uniffi::Record)]
 #[serde(default)]
 pub struct AppearanceConfig {
     pub background: DayNightColor,
+    pub surface: SurfaceConfig,
     pub border: BorderConfig,
     pub shadow: ShadowConfig,
     pub cutout_gradient: CutoutGradientConfig,
@@ -821,6 +852,12 @@ pub(crate) fn validate_placement(name: &str, p: &Placement) -> Result<(), CoreEr
 }
 
 pub(crate) fn validate_appearance(name: &str, a: &AppearanceConfig) -> Result<(), CoreError> {
+    check_range(
+        &format!("{name}.surface.opacity_percent"),
+        a.surface.opacity_percent,
+        20,
+        95,
+    )?;
     if !in_f32(a.border.width_dp, 0.0, 16.0) {
         return bad(format!("{name}.border.width_dp = {}", a.border.width_dp));
     }
