@@ -2,7 +2,7 @@
 
 Isla dinámica propia para **Android, Windows, macOS y Linux** (iOS en la Fase 8). Muestra música, llamadas, notificaciones, descargas y avisos del sistema en una cápsula que se despliega, con controles y utilidades a mano. Sin muros de pago, sin anuncios y sin límites: todo está desbloqueado.
 
-> Estado actual: **v0.1.0 (en desarrollo, sin publicar)**. Fases 0 a 4 completadas, con puntos aún sin verificar en ejecución real (ver [Estado](#estado)).
+> Estado actual: **v0.1.2 de Windows (en desarrollo)**. Fases 0 a 4 completadas, con puntos aún sin verificar en ejecución real (ver [Estado](#estado)).
 
 ## Qué hace hoy
 
@@ -115,7 +115,7 @@ Comprobaciones que ejecuta la CI: `cargo fmt`, `cargo clippy -- -D warnings`, `c
 | 7 | Optimización y distribución | Pendiente |
 | 8 | iOS | Pendiente |
 
-Sin verificar en ejecución real: flujo de Comidas con cuenta real, latencia de Realtime (<2 s), código por correo y la app de Android en un móvil; sliders de escritorio (<50 ms), volumen por aplicación, brillo DDC, todo lo de macOS y la importación en PC de una configuración exportada desde Android.
+Sin verificar en ejecución real: rediseño y temas del escritorio en la ventana real de Tauri, en tema claro y con colores propios; flujo de Comidas con cuenta real, latencia de Realtime (<2 s), código por correo y la app de Android en un móvil; sliders de escritorio (<50 ms), volumen por aplicación, brillo DDC, todo lo de macOS y la importación en PC de una configuración exportada desde Android.
 
 ## Versiones
 
@@ -123,6 +123,7 @@ El historial detallado está en [CHANGELOG.md](CHANGELOG.md). Este README se act
 
 | Versión | Fase | Resumen |
 |---|---|---|
+| 0.1.2 (Windows) | 2b | Rediseño visual del escritorio, panel de temas y color de los botones y animación de despliegue corregida |
 | 0.1.0 (sin publicar) | 0 a 4 | Isla con multimedia y eventos, controles, lanzador, portapapeles, atajos, QR, gestos y módulo Comidas |
 
 ## Licencia

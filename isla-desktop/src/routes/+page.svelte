@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import { fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
+  import Icon from "$lib/Icon.svelte";
 
   type EvLook = { color: { source: "system" | "custom"; day_argb: number; night_argb: number }; icon: { style: string; shape: string; effect: string }; entry?: string };
   type Tab = { id: string; slot: string; label: string; selected: boolean };
@@ -93,7 +94,7 @@
   let levels = $state<{ volume: number | null; brightness: number | null }>({ volume: null, brightness: null });
   let hasMedia = $derived(media !== null);
   $effect(() => { if (controls || hasMedia) void invoke<typeof levels>("get_levels").then((value) => levels = value).catch(() => {}); });
-  const controlRows = [["brightness", "☀", "Brillo"], ["volume", "🔊", "Volumen"]] as const;
+  const controlRows = [["brightness", "sun", "Brillo"], ["volume", "volume", "Volumen"]] as const;
   // Lanzador y portapapeles: listas con buscador, abiertas con Ctrl+Alt+L y Ctrl+Alt+V.
   let launcher = $derived(icon === "provider" && card.provider === "launcher");
   let clipboard = $derived(icon === "provider" && card.provider === "clipboard");
@@ -138,7 +139,7 @@
   let monitorLabel = $derived.by(() => {
     const desktop = cfg?.desktop as { monitor?: string; monitor_name?: string } | undefined;
     const index = desktop?.monitor === "named" ? monitors.findIndex((m) => m.name === desktop.monitor_name) : -1;
-    return index >= 0 ? `Pantalla ${index + 1} · ${monitors[index].width}×${monitors[index].height}` : "Principal";
+    return index >= 0 ? `Pantalla ${index + 1} (${monitors[index].width}×${monitors[index].height})` : "Principal";
   });
   async function cycleMonitor() {
     if (!cfg || monitors.length < 2) return;
@@ -202,6 +203,21 @@
     change(next);
     try { look = (await invoke("set_config", { config: next })) as Look & Record<string, unknown>; toolMessage = ""; } catch (error) { toolMessage = String(error); }
   }
+  const opt = (pairs: [string, string][]) => pairs;
+  // Temas: el color semilla genera todos los colores de la isla (botones, barras, iconos).
+  let themeSetup = $derived(icon === "provider" && card.provider === "theme_setup");
+  type ThemeCfg = { mode: "system" | "light" | "dark"; color_source: "system" | "custom"; custom_seed_argb: number; variant: string; contrast: number };
+  let themeCfg = $state<(Record<string, unknown> & { theme: ThemeCfg }) | null>(null);
+  const themePresets = [["Violeta", 0xff6750a4], ["Océano", 0xff0b79d0], ["Menta", 0xff1b9e77], ["Ámbar", 0xffe0a100], ["Rosa", 0xffd6336c], ["Grafito", 0xff5f6b7a]] as const;
+  const themeModes = [["system", "Sistema"], ["light", "Claro"], ["dark", "Oscuro"]] as const;
+  const themeVariants = opt([["tonal_spot", "Suave"], ["vibrant", "Vibrante"], ["expressive", "Expresivo"], ["neutral", "Neutro"], ["monochrome", "Monocromo"], ["fidelity", "Fiel al color"]]);
+  $effect(() => { if (themeSetup) { toolMessage = ""; void invoke<Config>("get_config").then((value) => themeCfg = value as unknown as typeof themeCfg).catch(() => {}); } });
+  async function saveTheme(change: (value: ThemeCfg) => void) {
+    if (!themeCfg) return;
+    const next = structuredClone($state.snapshot(themeCfg)) as NonNullable<typeof themeCfg>;
+    change(next.theme);
+    try { themeCfg = (await invoke("set_config", { config: next })) as typeof themeCfg; toolMessage = ""; } catch (error) { toolMessage = String(error); }
+  }
   // Editor de eventos: 4 pestañas (contenido, icono, color, entrada).
   // Hora y fecha: tarjeta propia (atajo) y hora fija en la cápsula en reposo, según «Siempre visible».
   type Pinned = { clock: boolean; calendar: boolean; torch: boolean; qr: boolean; controls: boolean; launcher: boolean };
@@ -244,7 +260,6 @@
     icon: { style: string; shape: string; effect: string };
     color: EvColor; entry: string;
   };
-  const opt = (pairs: [string, string][]) => pairs;
   const evLabels: Record<string, string> = {
     charge_started: "Carga iniciada", charge_stopped: "Carga detenida", battery_low: "Batería baja",
     power_saver_on: "Ahorro de energía activado", power_saver_off: "Ahorro de energía desactivado",
@@ -373,16 +388,33 @@
   }
   function tabIcon(tab: Tab) {
     const name = tab.label.toLocaleLowerCase("es");
-    if (tab.id.startsWith("media:")) return "♫";
-    if (tab.slot === "call") return "☎";
-    if (tab.slot === "notification") return "●";
-    if (tab.slot === "progress") return "↓";
-    if (name.startsWith("micro")) return "🎙";
-    if (name.startsWith("cámara")) return "📷";
-    if (name === "bluetooth") return "ᛒ";
-    if (name === "usb") return "⏏";
-    if (name === "batería" || name === "carga") return "🔋";
-    return "•";
+    if (tab.id.startsWith("media:")) return "note";
+    if (tab.slot === "call") return "phone";
+    if (tab.slot === "notification") return "bell";
+    if (tab.slot === "progress") return "download";
+    if (name.startsWith("micro")) return "mic";
+    if (name.startsWith("cámara")) return "camera";
+    if (name === "bluetooth") return "bluetooth";
+    if (name === "usb") return "usb";
+    if (name === "batería" || name === "carga") return "battery";
+    if (name.startsWith("wi-fi")) return "wifi";
+    if (name.startsWith("auricular")) return "headphones";
+    return "dot";
+  }
+  // Icono de la tarjeta según su origen (llamada, multimedia, aviso del sistema…).
+  const systemIcons: Record<string, string> = { battery: "battery", charging: "battery", bluetooth: "bluetooth", usb: "usb", wifi: "wifi", microphone: "mic", camera: "camera", headphones: "headphones" };
+  let cardIcon = $derived.by(() => {
+    if (icon === "media") return "note";
+    if (icon === "call") return "phone";
+    if (icon === "notification") return "bell";
+    if (icon === "progress") return "download";
+    if (icon === "system") return systemIcons[String(snapshot.current?.event.kind)] ?? "dot";
+    return icon === "provider" ? "dot" : "arrow";
+  });
+  // Al cerrarse, la tarjeta se recoge hacia la cápsula (al abrirse lo hace la animación `unfold` del CSS).
+  function collapse(_node: Element, { duration = 180 } = {}) {
+    const calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    return { duration: calm ? 0 : duration, easing: cubicOut, css: (t: number) => `clip-path: inset(0 ${(1 - t) * 50}% ${(1 - t) * 100}% ${(1 - t) * 50}% round 0 0 32px 32px); opacity: ${Math.min(1, t * 2)};` };
   }
   // Desplegada, la isla solo se cierra al sacar el ratón: un clic suelto no debe contraerla.
   function tapIsland() { if (snapshot.mode !== "expanded") send("tap"); }
@@ -395,45 +427,47 @@
   <div class="capsule" aria-hidden="true">{#if pinned.clock}<em class="clock">{timeText}</em>{:else}<span></span>{/if}</div>
   {#if snapshot.mode === "mini"}<div class="indicator" aria-label="Hay contenido activo"></div>{/if}
   {#if snapshot.current && snapshot.mode === "compact"}
-    <div class="compact-content"><span class="icon" style={badgeStyle}>{icon === "media" ? "♫" : icon === "call" ? "☎" : "●"}</span><span>{title}</span>{#if entryName !== "none"}{#key snapshot.current?.updated_ms}<span class="entry entry-{entryName}" style="--entry-color:{entryColor}" aria-hidden="true"></span>{/key}{/if}</div>
+    <div class="compact-content"><span class="icon" style={badgeStyle}><Icon name={cardIcon} size={15} /></span><span class="compact-title">{title}</span>{#if entryName !== "none"}{#key snapshot.current?.updated_ms}<span class="entry entry-{entryName}" style="--entry-color:{entryColor}" aria-hidden="true"></span>{/key}{/if}</div>
   {/if}
   {#if snapshot.current && snapshot.mode === "expanded"}
-    <section class="card" class:media={media !== null}>
+    <section class="card" class:media={media !== null} out:collapse={{ duration: 180 }}>
       {#key snapshot.current.id}
       <div class="body" in:fly={{ x: dir * 44, duration: 260, easing: cubicOut }}>
       {#if media}
-        <div class="art">{#if artwork}<img src={artwork} alt="" />{:else}♫{/if}</div>
+        <div class="art">{#if artwork}<img src={artwork} alt="" />{:else}<Icon name="note" size={34} />{/if}</div>
         <div class="content">
           <div class="media-head">
-            <p class="eyebrow">{String(media.app ?? "REPRODUCIENDO").toLocaleUpperCase("es")}</p>
+            <p class="source">{String(media.app ?? "Reproduciendo")}</p>
             {#if levels.volume !== null}
-              <div class="vol-mini" role="presentation" onclick={(e) => e.stopPropagation()} onkeydown={() => {}}><span aria-hidden="true">{levels.volume === 0 ? "🔇" : "🔊"}</span>
-                <input type="range" min="0" max="1" step="0.01" aria-label="Volumen" value={levels.volume} oninput={(e) => setLevel("volume", e.currentTarget.valueAsNumber)} /></div>
+              <div class="vol-mini" role="presentation" onclick={(e) => e.stopPropagation()} onkeydown={() => {}}><Icon name={levels.volume === 0 ? "mute" : "volume"} size={15} />
+                <input type="range" min="0" max="1" step="0.01" aria-label="Volumen" value={levels.volume} style={`--p:${levels.volume * 100}%`} oninput={(e) => setLevel("volume", e.currentTarget.valueAsNumber)} /></div>
             {/if}
           </div>
           <h1>{title}</h1><p class="subtitle">{subtitle}</p>
-          <div class="seek" role="slider" tabindex="-1" aria-label="Posición" aria-valuemin="0" aria-valuemax={duration} aria-valuenow={position} onclick={seek} onkeydown={() => {}}>
-            <span style={`transform: scaleX(${mediaFraction})`}></span>
+          <div class="timeline">
+            <span class="time">{clock(position)}</span>
+            <div class="seek" role="slider" tabindex="-1" aria-label="Posición" aria-valuemin="0" aria-valuemax={duration} aria-valuenow={position} onclick={seek} onkeydown={() => {}}>
+              <span style={`transform: scaleX(${mediaFraction})`}></span>
+            </div>
+            <span class="time">{duration > 0 ? clock(duration) : "--:--"}</span>
           </div>
           <div class="transport">
-            <span class="time">{clock(position)}</span>
-            <button type="button" aria-label="Anterior" onclick={(e) => control(e, "previous")}>⏮</button>
-            <button type="button" class="main" aria-label={playing ? "Pausar" : "Reproducir"} onclick={(e) => control(e, "play_pause")}>{playing ? "⏸" : "▶"}</button>
-            <button type="button" aria-label="Siguiente" onclick={(e) => control(e, "next")}>⏭</button>
-            <span class="time">{duration > 0 ? clock(duration) : "--:--"}</span>
+            <button type="button" aria-label="Anterior" onclick={(e) => control(e, "previous")}><Icon name="prev" size={18} /></button>
+            <button type="button" class="main" aria-label={playing ? "Pausar" : "Reproducir"} onclick={(e) => control(e, "play_pause")}><Icon name={playing ? "pause" : "play"} size={20} /></button>
+            <button type="button" aria-label="Siguiente" onclick={(e) => control(e, "next")}><Icon name="next" size={18} /></button>
           </div>
         </div>
       {:else if controls}
         <div class="content sliders" onclick={(e) => e.stopPropagation()} onkeydown={() => {}} role="presentation">
           {#each controlRows as [kind, glyph, label]}
-            <label class="slider-row"><span aria-hidden="true">{glyph}</span>
+            <label class="slider-row"><span class="slider-icon" aria-hidden="true"><Icon name={glyph} size={18} /></span>
               {#if levels[kind] === null}<span class="na">{label} no disponible</span>
-              {:else}<input type="range" min="0" max="1" step="0.01" aria-label={label} value={levels[kind]} oninput={(e) => setLevel(kind, e.currentTarget.valueAsNumber)} /><span class="pct">{Math.round((levels[kind] ?? 0) * 100)}</span>{/if}
+              {:else}<input type="range" min="0" max="1" step="0.01" aria-label={label} value={levels[kind]} style={`--p:${(levels[kind] ?? 0) * 100}%`} oninput={(e) => setLevel(kind, e.currentTarget.valueAsNumber)} /><span class="pct">{Math.round((levels[kind] ?? 0) * 100)}</span>{/if}
             </label>
           {/each}
           {#each appVolumes as app (app.name)}
             <label class="slider-row app-row"><span class="app-name" title={app.name}>{app.name}</span>
-              <input type="range" min="0" max="1" step="0.01" aria-label={`Volumen de ${app.name}`} value={app.volume} oninput={(e) => setAppVolume(app.name, e.currentTarget.valueAsNumber)} /><span class="pct">{Math.round(app.volume * 100)}</span>
+              <input type="range" min="0" max="1" step="0.01" aria-label={`Volumen de ${app.name}`} value={app.volume} style={`--p:${app.volume * 100}%`} oninput={(e) => setAppVolume(app.name, e.currentTarget.valueAsNumber)} /><span class="pct">{Math.round(app.volume * 100)}</span>
             </label>
           {/each}
         </div>
@@ -441,13 +475,13 @@
         <div class="content tool" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="presentation">
           <input class="search" placeholder="Buscar programa o script…" aria-label="Buscar en el lanzador" bind:value={query} />
           {#each launchItems as item (item.id)}
-            <div class="tool-row"><button class="tool-main" title={item.target} onclick={() => toolAction("launcher_launch", { id: item.id })}>{item.name}</button><button class="tool-x" aria-label={`Quitar ${item.name}`} onclick={() => toolAction("launcher_remove", { id: item.id })}>✕</button></div>
+            <div class="tool-row"><button class="tool-main" title={item.target} onclick={() => toolAction("launcher_launch", { id: item.id })}>{item.name}</button><button class="tool-x" aria-label={`Quitar ${item.name}`} onclick={() => toolAction("launcher_remove", { id: item.id })}><Icon name="x" size={13} /></button></div>
           {:else}<span class="na">{query ? "Sin resultados" : "Aún no hay entradas"}</span>{/each}
           {#if adding}
             <input class="search" placeholder="Nombre" aria-label="Nombre" bind:value={newName} />
             <div class="tool-row"><button class="tool-main" title={newTarget} onclick={browseTarget}>{newTarget || "Examinar…"}</button></div>
-            <div class="tool-row"><button class="tool-main" onclick={addLaunch}>Guardar</button><button class="tool-x" aria-label="Cancelar" onclick={() => adding = false}>✕</button></div>
-          {:else}<button class="tool-add" onclick={() => adding = true}>＋ Añadir</button>{/if}
+            <div class="tool-row"><button class="tool-main" onclick={addLaunch}>Guardar</button><button class="tool-x" aria-label="Cancelar" onclick={() => adding = false}><Icon name="x" size={13} /></button></div>
+          {:else}<button class="tool-add" onclick={() => adding = true}><Icon name="plus" size={13} />Añadir</button>{/if}
           {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
         </div>
       {:else if settings}
@@ -460,7 +494,8 @@
             <div class="tool-row"><span class="app-name">Pantalla</span><button class="tool-main" title="Cambia la pantalla donde aparece la isla" onclick={cycleMonitor}>{monitorLabel}</button></div>
           {/if}
           <div class="tool-row"><span class="app-name">Posición {offset[0]}, {offset[1]}</span>
-            <button class="tool-main" onclick={() => moveIsland(-4, 0)}>◀</button><button class="tool-main" onclick={() => moveIsland(4, 0)}>▶</button><button class="tool-main" onclick={() => moveIsland(0, -4)}>▲</button><button class="tool-main" onclick={() => moveIsland(0, 4)}>▼</button></div>
+            <button class="tool-main step" aria-label="Mover a la izquierda" onclick={() => moveIsland(-4, 0)}><Icon name="left" size={14} /></button><button class="tool-main step" aria-label="Mover a la derecha" onclick={() => moveIsland(4, 0)}><Icon name="right" size={14} /></button><button class="tool-main step" aria-label="Mover arriba" onclick={() => moveIsland(0, -4)}><Icon name="up" size={14} /></button><button class="tool-main step" aria-label="Mover abajo" onclick={() => moveIsland(0, 4)}><Icon name="down" size={14} /></button></div>
+          <div class="tool-row"><button class="tool-main" onclick={() => invoke("open_panel", { id: "theme_setup", title: "Temas" })}>Temas y color de los botones…</button></div>
           <div class="tool-row"><button class="tool-main" onclick={() => invoke("open_panel", { id: "look_setup", title: "Apariencia" })}>Apariencia y animaciones…</button></div>
           <div class="tool-row"><button class="tool-main" onclick={() => invoke("open_panel", { id: "events_setup", title: "Eventos" })}>Eventos…</button></div>
           <div class="tool-row"><button class="tool-main" onclick={() => invoke("open_panel", { id: "pinned_setup", title: "Siempre visible" })}>Siempre visible…</button></div>
@@ -481,8 +516,8 @@
       {:else if pinnedSetup}
         <div class="content tool" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="presentation">
           {#if pinnedCfg}
-            <div class="tool-row"><span class="app-name">Hora en la cápsula</span><button class="tool-main" onclick={() => savePinned((v) => v.clock = !v.clock)}>{pinnedCfg.pinned.clock ? "Sí" : "No"}</button></div>
-            <div class="tool-row"><span class="app-name">Calendario del mes</span><button class="tool-main" onclick={() => savePinned((v) => v.calendar = !v.calendar)}>{pinnedCfg.pinned.calendar ? "Sí" : "No"}</button></div>
+            <div class="tool-row"><span class="app-name">Hora en la cápsula</span><button class="switch" role="switch" aria-checked={pinnedCfg.pinned.clock} aria-label="Hora en la cápsula" onclick={() => savePinned((v) => v.clock = !v.clock)}></button></div>
+            <div class="tool-row"><span class="app-name">Calendario del mes</span><button class="switch" role="switch" aria-checked={pinnedCfg.pinned.calendar} aria-label="Calendario del mes" onclick={() => savePinned((v) => v.calendar = !v.calendar)}></button></div>
             <span class="na">La tarjeta de hora y fecha se abre con su atajo (Ctrl+Alt+H).</span>
           {/if}
           {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
@@ -497,9 +532,9 @@
                 <input type="color" aria-label="Color de noche" value={argbToHex(look.appearance.background.night_argb)} onchange={(e) => saveLook((v) => v.appearance.background.night_argb = hexToArgb(e.currentTarget.value, v.appearance.background.night_argb))} />
               {/if}</div>
             <div class="tool-row">
-              <button class="tool-main" onclick={() => saveLook((v) => v.appearance.border.enabled = !v.appearance.border.enabled)}>Borde: {look.appearance.border.enabled ? "sí" : "no"}</button>
-              <button class="tool-main" onclick={() => saveLook((v) => v.appearance.shadow.enabled = !v.appearance.shadow.enabled)}>Sombra: {look.appearance.shadow.enabled ? "sí" : "no"}</button>
-              <button class="tool-main" onclick={() => saveLook((v) => v.appearance.glow.enabled = !v.appearance.glow.enabled)}>Glow: {look.appearance.glow.enabled ? "sí" : "no"}</button></div>
+              <button class="tool-main chip" class:on={look.appearance.border.enabled} aria-pressed={look.appearance.border.enabled} onclick={() => saveLook((v) => v.appearance.border.enabled = !v.appearance.border.enabled)}>Borde</button>
+              <button class="tool-main chip" class:on={look.appearance.shadow.enabled} aria-pressed={look.appearance.shadow.enabled} onclick={() => saveLook((v) => v.appearance.shadow.enabled = !v.appearance.shadow.enabled)}>Sombra</button>
+              <button class="tool-main chip" class:on={look.appearance.glow.enabled} aria-pressed={look.appearance.glow.enabled} onclick={() => saveLook((v) => v.appearance.glow.enabled = !v.appearance.glow.enabled)}>Brillo</button></div>
             <div class="tool-row"><span class="app-name">Expansión</span>
               <button class="tool-main" onclick={() => saveLook((v) => v.animation.expansion = v.animation.expansion === "fruit" ? "robot" : "fruit")}>{look.animation.expansion === "fruit" ? "Como una fruta" : "Como un robot"}</button></div>
             <div class="tool-row"><span class="app-name">Rebote</span>
@@ -507,7 +542,25 @@
             <div class="tool-row"><span class="app-name">Duración {look.animation.duration_percent}%</span>
               <button class="tool-main" onclick={() => saveLook((v) => v.animation.duration_percent = Math.max(25, v.animation.duration_percent - 10))}>−</button>
               <button class="tool-main" onclick={() => saveLook((v) => v.animation.duration_percent = Math.min(300, v.animation.duration_percent + 10))}>+</button></div>
-            <div class="tool-row"><button class="tool-main" onclick={() => saveLook((v) => v.animation.reduce = !v.animation.reduce)}>Disminuir animaciones: {look.animation.reduce ? "sí" : "no"}</button></div>
+            <div class="tool-row"><span class="app-name wide">Disminuir animaciones</span><button class="switch" role="switch" aria-checked={look.animation.reduce} aria-label="Disminuir animaciones" onclick={() => saveLook((v) => v.animation.reduce = !v.animation.reduce)}></button></div>
+          {/if}
+          {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
+        </div>
+      {:else if themeSetup}
+        <div class="content tool" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="presentation">
+          {#if themeCfg}
+            <div class="swatches" role="radiogroup" aria-label="Tema de color">
+              <button class="swatch system" role="radio" aria-checked={themeCfg.theme.color_source === "system"} aria-label="Color del sistema" title="Del sistema" onclick={() => saveTheme((v) => v.color_source = "system")}></button>
+              {#each themePresets as [name, seed]}
+                <button class="swatch" role="radio" aria-checked={themeCfg.theme.color_source === "custom" && themeCfg.theme.custom_seed_argb === seed} aria-label={name} title={name} style={`--swatch:${argbToHex(seed)}`} onclick={() => saveTheme((v) => { v.color_source = "custom"; v.custom_seed_argb = seed; })}></button>
+              {/each}
+              <input type="color" aria-label="Color propio" title="Color propio" value={argbToHex(themeCfg.theme.custom_seed_argb)} onchange={(e) => saveTheme((v) => { v.color_source = "custom"; v.custom_seed_argb = hexToArgb(e.currentTarget.value, v.custom_seed_argb); })} />
+            </div>
+            <div class="tool-row segmented" role="radiogroup" aria-label="Modo">
+              {#each themeModes as [k, l]}<button class="tool-main seg" class:on={themeCfg.theme.mode === k} role="radio" aria-checked={themeCfg.theme.mode === k} onclick={() => saveTheme((v) => v.mode = k)}>{l}</button>{/each}
+            </div>
+            <div class="tool-row"><span class="app-name">Estilo</span>
+              <select class="tool-main" aria-label="Estilo del color" value={themeCfg.theme.variant} onchange={(e) => saveTheme((v) => v.variant = e.currentTarget.value)}>{#each themeVariants as [k, l]}<option value={k}>{l}</option>{/each}</select></div>
           {/if}
           {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
         </div>
@@ -518,11 +571,11 @@
               <select class="tool-main" aria-label="Evento" bind:value={evKind}>
                 {#each evCfg.events as e (e.kind)}<option value={e.kind}>{evLabels[e.kind] ?? e.kind}{e.enabled ? "" : " (desactivado)"}</option>{/each}
               </select>
-              {#if ev}<button class="tool-main" onclick={() => saveEvent((v) => v.enabled = !v.enabled)}>{ev.enabled ? "Activado" : "Desactivado"}</button>{/if}
+              {#if ev}<button class="switch" role="switch" aria-checked={ev.enabled} aria-label="Evento activado" onclick={() => saveEvent((v) => v.enabled = !v.enabled)}></button>{/if}
               {#if ev}<button class="tool-main" onclick={previewEvent}>Animar</button>{/if}
             </div>
-            <div class="tool-row">
-              {#each evTabs as t, i}<button class="tool-main" aria-pressed={evTab === i} onclick={() => evTab = i}>{evTab === i ? "● " : ""}{t}</button>{/each}
+            <div class="tool-row segmented" role="tablist" aria-label="Secciones del evento">
+              {#each evTabs as t, i}<button class="tool-main seg" class:on={evTab === i} role="tab" aria-selected={evTab === i} onclick={() => evTab = i}>{t}</button>{/each}
             </div>
             {#if ev}
               {#if evTab === 0}
@@ -566,7 +619,7 @@
       {:else if comidasSetup}
         <div class="content tool" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="presentation">
           {#if !cs?.settings.url}
-            <span class="na">1 · Dirección de tu PWA de Comidas</span>
+            <span class="na">Paso 1 de 2: dirección de tu PWA de Comidas</span>
             <input class="search" placeholder="https://mi-comidas.example" aria-label="Dirección de la PWA" bind:value={csForm.app_url} onkeydown={(e) => e.key === "Enter" && void csConnect()} />
             <div class="tool-row"><button class="tool-main" disabled={csBusy || !csForm.app_url} onclick={csConnect}>{csBusy ? "Conectando…" : "Conectar"}</button></div>
             <details><summary class="na">Avanzado</summary>
@@ -575,7 +628,7 @@
               <div class="tool-row"><button class="tool-main" disabled={csBusy} onclick={() => { csForm.enabled = true; void csSave(); }}>Guardar manualmente</button></div>
             </details>
           {:else if !cs?.signed_in}
-            <span class="na">2 · Inicia sesión con tu cuenta de Comidas</span>
+            <span class="na">Paso 2 de 2: inicia sesión con tu cuenta de Comidas</span>
             <input class="search" type="email" placeholder="Correo" aria-label="Correo" bind:value={csEmail} />
             <div class="tool-row">
               <button class="tool-main" class:on={csMethod === "password"} onclick={() => csMethod = "password"}>Contraseña</button>
@@ -589,14 +642,14 @@
             {/if}
             <div class="tool-row"><button class="tool-x" onclick={csDisconnect}>Cambiar de PWA</button></div>
           {:else}
-            <span class="na">✓ Conectado como {cs.email}</span>
+            <span class="na ok"><Icon name="check" size={14} />Conectado como {cs.email}</span>
             <div class="tool-row"><button class="tool-main" disabled={csBusy} onclick={csSignOut}>Cerrar sesión</button><button class="tool-x" onclick={csDisconnect}>Desconectar</button></div>
           {/if}
           {#if toolMessage || cs?.message}<span class="na">{toolMessage || cs?.message}</span>{/if}
         </div>
       {:else if comidasCard}
         <div class="content">
-          <p class="eyebrow">COMIDAS</p><h1>{title}</h1><p class="subtitle">{subtitle}</p>
+          <h1>{title}</h1><p class="subtitle">{subtitle}</p>
           <div class="tool-row card-actions">
             {#each (card.actions as { id: string; label: string }[] | undefined) ?? [] as a (a.id)}
               <button class="tool-main" onpointerdown={(e) => e.stopPropagation()} onclick={(e) => cardAction(e, a.id)}>{a.label}</button>
@@ -608,14 +661,14 @@
         <div class="content tool" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="presentation">
           <input class="search" placeholder="Buscar en el historial…" aria-label="Buscar en el portapapeles" bind:value={query} />
           {#each clipItems as item (item.id)}
-            <div class="tool-row"><button class="tool-main" title={item.text} onclick={() => toolAction("clipboard_copy", { id: item.id }, "Copiado")}>{item.pinned ? "📌 " : ""}{item.text.replace(/\s+/g, " ").slice(0, 60)}</button><button class="tool-x" aria-label="Fijar" onclick={() => toolAction("clipboard_pin", { id: item.id })}>📌</button><button class="tool-x" aria-label="Quitar" onclick={() => toolAction("clipboard_remove", { id: item.id })}>✕</button></div>
+            <div class="tool-row"><button class="tool-main" title={item.text} onclick={() => toolAction("clipboard_copy", { id: item.id }, "Copiado")}>{item.text.replace(/\s+/g, " ").slice(0, 60)}</button><button class="tool-x" class:on={item.pinned} aria-label={item.pinned ? "Quitar de fijados" : "Fijar"} aria-pressed={item.pinned} onclick={() => toolAction("clipboard_pin", { id: item.id })}><Icon name="pin" size={14} /></button><button class="tool-x" aria-label="Quitar" onclick={() => toolAction("clipboard_remove", { id: item.id })}><Icon name="x" size={13} /></button></div>
           {:else}<span class="na">{query ? "Sin resultados" : "El historial está vacío"}</span>{/each}
           <button class="tool-add" onclick={() => toolAction("clipboard_clear", {})}>Vaciar (conserva fijados)</button>
           {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
         </div>
       {:else}
-      <div class="icon large">{icon === "call" ? "☎" : icon === "notification" ? "●" : "↗"}</div>
-      <div class="content"><p class="eyebrow">{icon === "call" ? "LLAMADA" : icon === "notification" ? "NOTIFICACIÓN" : icon === "system" ? "SISTEMA" : icon === "provider" ? String(card.provider ?? "PROVEEDOR").toLocaleUpperCase("es") : "EN CURSO"}</p><h1>{title}</h1><p class="subtitle">{subtitle}</p>
+      <div class="icon large"><Icon name={cardIcon} size={30} /></div>
+      <div class="content"><h1>{title}</h1><p class="subtitle">{subtitle}</p>
         {#if icon === "progress" || card.progress !== undefined}<div class="progress"><span style={`transform: scaleX(${Math.max(0, Math.min(1, Number(card.progress ?? progress)))})`}></span></div>{/if}
       </div>
       {/if}
@@ -625,12 +678,12 @@
         <div class="tabs" role="tablist" aria-label="Fuentes activas">
           {#each snapshot.tabs as tab (tab.id)}
             <button type="button" role="tab" class="tab" class:on={tab.selected} aria-selected={tab.selected} onpointerdown={(e) => selectTab(e, tab.id)} onclick={(e) => e.stopPropagation()}>
-              <span class="tab-icon" aria-hidden="true">{tabIcon(tab)}</span><span class="tab-label">{tab.label}</span>
+              <span class="tab-icon" aria-hidden="true"><Icon name={tabIcon(tab)} size={14} /></span><span class="tab-label">{tab.label}</span>
             </button>
           {/each}
         </div>
-        <button type="button" class="arrow prev" aria-label="Fuente anterior" onpointerdown={(e) => step(e, "previous")} onclick={(e) => e.stopPropagation()}>‹</button>
-        <button type="button" class="arrow next" aria-label="Fuente siguiente" onpointerdown={(e) => step(e, "next")} onclick={(e) => e.stopPropagation()}>›</button>
+        <button type="button" class="arrow prev" aria-label="Fuente anterior" onpointerdown={(e) => step(e, "previous")} onclick={(e) => e.stopPropagation()}><Icon name="left" size={16} /></button>
+        <button type="button" class="arrow next" aria-label="Fuente siguiente" onpointerdown={(e) => step(e, "next")} onclick={(e) => e.stopPropagation()}><Icon name="right" size={16} /></button>
       {/if}
     </section>
   {/if}
@@ -638,23 +691,30 @@
 
 <style>
   :global(*) { box-sizing: border-box; }
-  :global(html, body) { width: 420px; height: 200px; margin: 0; overflow: hidden; background: transparent !important; color: var(--ib-color-on-surface); font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
+  :global(html, body) { width: 420px; height: 200px; margin: 0; overflow: hidden; background: transparent !important; color: var(--ib-color-on-surface); font-family: "Segoe UI Variable Text", "Segoe UI", Inter, system-ui, -apple-system, sans-serif; font-size: 13px; -webkit-font-smoothing: antialiased; }
   :global(body) { user-select: none; }
-  .island { position: relative; width: 420px; height: 200px; margin: 0 auto; display: flex; justify-content: center; align-items: flex-start; contain: layout paint; }
+  button, input, select { font: inherit; }
+  .island { position: relative; width: 420px; height: 200px; margin: 0 auto; display: flex; justify-content: center; align-items: flex-start; contain: layout paint; outline: none; }
+  /* Cualquier control con teclado muestra el mismo anillo, con el color del tema. */
+  button:focus-visible, input:focus-visible, select:focus-visible, .seek:focus-visible { outline: 2px solid var(--ib-color-primary); outline-offset: 2px; }
+
+  /* Cápsula en reposo */
   .capsule { pointer-events: none; position: absolute; z-index: 2; top: 0; width: 180px; height: 36px; border-radius: 0 0 20px 20px; background: var(--ib-bg, var(--ib-color-surface-container-highest)); box-shadow: var(--ib-box-shadow, none); transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
-  .content.clock-row { flex-direction: row; align-items: center; gap: 14px; }
-  .clock-text { flex: 1; min-width: 0; }
-  .cal { display: grid; grid-template-columns: repeat(7, 20px); grid-auto-rows: 15px; font-size: 10px; line-height: 15px; text-align: center; }
-  .cal .head { color: var(--ib-color-on-surface-variant); }
-  .cal .today { border-radius: 50%; background: var(--ib-color-primary); color: var(--ib-color-surface); }
-  .capsule .clock { display: block; font-style: normal; font-size: 13px; line-height: 36px; text-align: center; color: var(--ib-color-on-surface); }
+  .capsule .clock { display: block; font-style: normal; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: .01em; line-height: 36px; text-align: center; color: var(--ib-color-on-surface); }
   .capsule span { display: block; width: 32px; height: 4px; margin: 8px auto; border-radius: 10px; background: var(--ib-color-primary); }
-  .card { position: absolute; top: 0; left: 10px; width: 400px; height: 180px; display: flex; align-items: center; gap: 18px; padding: 52px 44px 16px; background: var(--ib-bg, var(--ib-color-surface-container)); border: var(--ib-border-width, 1px) solid var(--ib-border-color, var(--ib-color-outline-variant)); border-radius: 0 0 28px 28px; box-shadow: var(--ib-box-shadow, 0 16px 38px color-mix(in srgb, var(--ib-color-shadow) 30%, transparent)); opacity: 0; transform: translateY(-12px) scale(.96); transform-origin: top center; transition: transform var(--ib-spring-spatial-default-ms) var(--ib-spring-spatial-default), opacity var(--ib-spring-effects-default-ms) var(--ib-spring-effects-default); }
-  .expanded .card { opacity: 1; transform: translateY(0) scale(1); }
-  .expanded .capsule { opacity: 0; transform: translateY(-8px); }
-  .compact .capsule, .mini .capsule { opacity: 0; transform: translateY(-8px); }
-  .compact-content { display: flex; align-items: center; gap: 10px; max-width: 290px; margin-top: 6px; padding: 9px 18px; border-radius: 0 0 18px 18px; background: var(--ib-bg, var(--ib-color-surface-container)); box-shadow: var(--ib-box-shadow, none); color: var(--ib-color-on-surface); }
-  .compact-content { position: relative; }
+  .indicator { pointer-events: none; position: absolute; top: 8px; width: 36px; height: 8px; border-radius: 9px; background: var(--ib-color-primary); }
+
+  /* Tarjeta desplegada: un reflejo suave arriba, como el cristal de una burbuja */
+  .card { position: absolute; top: 0; left: 10px; width: 400px; height: 180px; display: flex; align-items: center; gap: 18px; padding: 52px 40px 16px; background-color: var(--ib-bg, var(--ib-color-surface-container)); background-image: linear-gradient(180deg, color-mix(in srgb, var(--ib-color-on-surface) 7%, transparent), transparent 46%); border: var(--ib-border-width, 1px) solid var(--ib-border-color, var(--ib-color-outline-variant)); border-radius: 0 0 32px 32px; box-shadow: var(--ib-box-shadow, 0 16px 38px color-mix(in srgb, var(--ib-color-shadow) 30%, transparent)); animation: unfold var(--ib-spring-spatial-default-ms, 380ms) var(--ib-spring-spatial-default, cubic-bezier(.2, 1.2, .4, 1)) backwards; }
+  /* Se despliega desde el tamaño de la cápsula (180×36) hasta la tarjeta; el recorte revela el contenido como una isla. */
+  @keyframes unfold { from { clip-path: inset(0 calc(50% - 90px) calc(100% - 36px) calc(50% - 90px) round 0 0 20px 20px); opacity: 0; } 15% { opacity: 1; } to { clip-path: inset(0 0 0 0 round 0 0 32px 32px); opacity: 1; } }
+  .expanded .capsule, .compact .capsule, .mini .capsule { opacity: 0; transform: translateY(-8px); }
+  .body { flex: 1; min-width: 0; display: flex; align-items: center; gap: 16px; }
+  .content { min-width: 0; flex: 1; display: flex; flex-direction: column; justify-content: center; }
+
+  /* Cápsula compacta */
+  .compact-content { position: relative; display: flex; align-items: center; gap: 10px; max-width: 300px; margin-top: 6px; padding: 8px 18px 8px 10px; border-radius: 0 0 22px 22px; background: var(--ib-bg, var(--ib-color-surface-container)); box-shadow: var(--ib-box-shadow, none); color: var(--ib-color-on-surface); font-size: 13px; font-weight: 600; letter-spacing: -.005em; }
+  .compact-content > .compact-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .entry { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; animation-duration: 700ms; animation-fill-mode: forwards; animation-timing-function: ease-out; }
   .entry-sparks { background: radial-gradient(circle, var(--entry-color) 0 2px, transparent 3px) 0 0 / 22px 22px; animation-name: entry-burst; }
   .entry-radar { background: conic-gradient(from 0deg, transparent 0 75%, var(--entry-color)); animation-name: entry-spin; animation-timing-function: linear; }
@@ -676,55 +736,106 @@
   @keyframes entry-sweep { from { background-position: 100% 0; opacity: 0.9; } to { background-position: -100% 0; opacity: 0; } }
   @keyframes entry-outline { from { opacity: 1; box-shadow: inset 0 0 0 6px var(--entry-color); } to { opacity: 0; box-shadow: inset 0 0 0 0 var(--entry-color); } }
   @media (prefers-reduced-motion: reduce) { .entry { display: none; } }
-  .compact-content > span:not(.entry):not(.icon) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .indicator { pointer-events: none; position: absolute; top: 8px; width: 36px; height: 8px; border-radius: 9px; background: var(--ib-color-primary); }
-  .icon { width: 28px; height: 28px; flex: 0 0 auto; display: grid; place-items: center; color: var(--ib-color-on-primary-container); background: var(--ib-color-primary-container); border-radius: 50%; }
-  .large { width: 64px; height: 64px; font-size: 30px; border-radius: 18px; }
-  .content { min-width: 0; flex: 1; display: flex; flex-direction: column; justify-content: center; }
-  .eyebrow { margin: 0 0 7px; color: var(--ib-color-primary); font-size: 9px; letter-spacing: .16em; font-weight: 700; }
-  h1 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 20px; letter-spacing: -.03em; }
-  .subtitle { margin: 4px 0 0; color: var(--ib-color-on-surface-variant); font-size: 13px; }
-  .progress { height: 4px; margin-top: 10px; overflow: hidden; border-radius: 4px; background: var(--ib-color-surface-container-highest); }
-  .progress span { display: block; width: 100%; height: 100%; transform-origin: left center; background: var(--ib-color-primary); }
-  .art { width: 96px; height: 96px; align-self: center; flex: 0 0 auto; display: grid; place-items: center; overflow: hidden; font-size: 30px; border-radius: 16px; color: var(--ib-color-on-primary-container); background: var(--ib-color-primary-container); }
+
+  /* Icono redondo (compacta) y grande (tarjetas de aviso) */
+  .icon { width: 26px; height: 26px; flex: 0 0 auto; display: grid; place-items: center; color: var(--ib-color-on-primary-container); background: var(--ib-color-primary-container); border-radius: 50%; }
+  .large { width: 64px; height: 64px; border-radius: 22px; }
+
+  /* Escala tipográfica: 18 título, 13 apoyo, 12 etiquetas y controles, 11 cifras */
+  h1 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; font-weight: 650; line-height: 1.25; letter-spacing: -.02em; }
+  .subtitle { margin: 3px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ib-color-on-surface-variant); font-size: 13px; line-height: 1.3; }
+  .source { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ib-color-primary); font-size: 12px; font-weight: 600; }
+  .na { color: var(--ib-color-on-surface-variant); font-size: 12px; line-height: 1.4; }
+  .na.ok { display: flex; align-items: center; gap: 6px; color: var(--ib-color-primary); }
+  .progress { height: 6px; margin-top: 12px; overflow: hidden; border-radius: 6px; background: var(--ib-color-surface-container-highest); }
+  .progress span { display: block; width: 100%; height: 100%; border-radius: 6px; transform-origin: left center; background: var(--ib-color-primary); }
+
+  /* Multimedia: la carátula lleva un halo del color del tema; es lo único que brilla */
+  .art { position: relative; width: 96px; height: 96px; align-self: center; flex: 0 0 auto; display: grid; place-items: center; overflow: hidden; border-radius: 24px; color: var(--ib-color-on-primary-container); background: var(--ib-color-primary-container); box-shadow: 0 10px 26px -6px color-mix(in srgb, var(--ib-color-primary) 55%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--ib-color-on-surface) 10%, transparent); }
   .art img { width: 100%; height: 100%; object-fit: cover; }
-  .media .subtitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .seek { height: 14px; margin-top: 6px; padding: 5px 0; box-sizing: border-box; border-radius: 4px; background: var(--ib-color-surface-container-highest); background-clip: content-box; cursor: pointer; overflow: hidden; }
-  .seek span { display: block; width: 100%; height: 4px; border-radius: 4px; transform-origin: left center; background: var(--ib-color-primary); }
-  .transport { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-  .transport button { width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--ib-color-on-surface); font-size: 14px; cursor: pointer; }
-  .transport button:hover { background: var(--ib-color-surface-container-highest); }
-  .transport .main { background: var(--ib-color-primary); color: var(--ib-color-on-primary); }
-  .time { min-width: 40px; text-align: center; color: var(--ib-color-on-surface-variant); font-size: 11px; font-variant-numeric: tabular-nums; }
-  .sliders { gap: 10px; }
   .media-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .media-head .eyebrow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .vol-mini { display: flex; align-items: center; gap: 4px; font-size: 12px; flex: none; }
-  .vol-mini input { width: 84px; height: 14px; accent-color: var(--ib-color-primary); cursor: pointer; }
-  .slider-row { display: flex; align-items: center; gap: 12px; font-size: 16px; }
-  .slider-row input { flex: 1; min-width: 0; accent-color: var(--ib-color-primary); cursor: pointer; }
-  .pct { min-width: 30px; text-align: right; color: var(--ib-color-on-surface-variant); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .app-name { width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--ib-color-on-surface-variant); }
-  /* Todas las tarjetas miden lo mismo: lo que no cabe se desplaza con la rueda o la barra. */
+  .vol-mini { display: flex; align-items: center; gap: 6px; flex: none; color: var(--ib-color-on-surface-variant); }
+  .vol-mini input { width: 76px; }
+  .timeline { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  .time { min-width: 32px; color: var(--ib-color-on-surface-variant); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .timeline .time:first-child { text-align: right; }
+  .seek { flex: 1; height: 16px; display: flex; align-items: center; cursor: pointer; background: linear-gradient(color-mix(in srgb, var(--ib-color-on-surface) 18%, transparent), color-mix(in srgb, var(--ib-color-on-surface) 18%, transparent)) center / 100% 5px no-repeat; border-radius: 5px; overflow: hidden; }
+  .seek span { display: block; width: 100%; height: 5px; border-radius: 5px; transform-origin: left center; background: var(--ib-color-primary); }
+  .seek:hover span { filter: brightness(1.15); }
+  .transport { display: flex; align-items: center; justify-content: center; gap: 14px; }
+  .transport button { width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ib-color-on-surface); cursor: pointer; transition: background-color 120ms, transform 120ms; }
+  .transport button:hover { background: color-mix(in srgb, var(--ib-color-on-surface) 12%, transparent); }
+  .transport button:active { transform: scale(.92); }
+  .transport .main { width: 38px; height: 38px; background: var(--ib-color-primary); color: var(--ib-color-on-primary); box-shadow: 0 6px 16px -4px color-mix(in srgb, var(--ib-color-primary) 70%, transparent); }
+  .transport .main:hover { background: color-mix(in srgb, var(--ib-color-primary) 88%, var(--ib-color-on-primary)); }
+
+  /* Deslizadores con el mismo trazo que la barra de posición */
+  input[type="range"] { -webkit-appearance: none; appearance: none; height: 16px; margin: 0; background: transparent; cursor: pointer; --fill: var(--ib-color-primary); }
+  input[type="range"]::-webkit-slider-runnable-track { height: 5px; border-radius: 5px; background: linear-gradient(to right, var(--fill) var(--p, 0%), color-mix(in srgb, var(--ib-color-on-surface) 18%, transparent) var(--p, 0%)); }
+  input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -4.5px; border-radius: 50%; border: 0; background: var(--fill); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ib-color-surface-container) 80%, transparent); transition: transform 120ms; }
+  input[type="range"]:hover::-webkit-slider-thumb { transform: scale(1.15); }
+  .sliders { gap: 12px; }
+  .slider-row { display: flex; align-items: center; gap: 12px; }
+  .slider-row input { flex: 1; min-width: 0; }
+  .slider-icon { width: 20px; display: grid; place-items: center; color: var(--ib-color-on-surface-variant); }
+  .pct { min-width: 30px; text-align: right; color: var(--ib-color-on-surface-variant); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .app-name { width: 64px; flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--ib-color-on-surface-variant); }
+  .app-name.wide { width: auto; flex: 1; }
+
+  /* Hora y calendario */
+  .content.clock-row { flex-direction: row; align-items: center; gap: 16px; }
+  .clock-text { flex: 1; min-width: 0; }
+  .clock-text h1 { font-size: 34px; font-weight: 600; line-height: 1.05; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+  .cal { display: grid; grid-template-columns: repeat(7, 20px); grid-auto-rows: 15px; font-size: 10px; line-height: 15px; text-align: center; font-variant-numeric: tabular-nums; }
+  .cal .head { color: var(--ib-color-on-surface-variant); }
+  .cal .today { border-radius: 50%; background: var(--ib-color-primary); color: var(--ib-color-on-primary); font-weight: 700; }
+
+  /* Herramientas y ajustes: todas las tarjetas miden lo mismo; lo que no cabe se desplaza */
   .tool, .sliders { justify-content: flex-start; max-height: 112px; overflow-y: auto; padding-right: 6px; scrollbar-width: thin; scrollbar-color: var(--ib-color-primary) transparent; }
   .tool { gap: 6px; }
-  .search { width: 100%; box-sizing: border-box; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--ib-color-outline, #888); background: transparent; color: inherit; font-size: 13px; }
-  .tool-row { display: flex; gap: 4px; align-items: center; }
-  .tool-main { flex: 1; min-width: 0; text-align: left; padding: 5px 10px; border-radius: 10px; border: 0; background: color-mix(in srgb, var(--ib-color-primary) 18%, transparent); color: inherit; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-  .tool-x, .tool-add { border: 0; background: transparent; color: var(--ib-color-on-surface-variant); font-size: 12px; cursor: pointer; padding: 4px 6px; }
-  .card-actions { margin-top: 8px; flex-wrap: wrap; }
+  .tool-row { display: flex; gap: 6px; align-items: center; }
+  .search { width: 100%; padding: 7px 12px; border-radius: 12px; border: 1px solid var(--ib-color-outline-variant); background: color-mix(in srgb, var(--ib-color-surface-container-highest) 55%, transparent); color: inherit; font-size: 13px; transition: border-color 120ms; }
+  .search::placeholder { color: var(--ib-color-on-surface-variant); opacity: .8; }
+  .search:focus { border-color: var(--ib-color-primary); outline: none; }
+  .tool-main { flex: 1; min-width: 0; text-align: left; padding: 6px 12px; border-radius: 12px; border: 0; background: color-mix(in srgb, var(--ib-color-primary) 16%, transparent); color: inherit; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; transition: background-color 120ms, transform 120ms; }
+  .tool-main:hover { background: color-mix(in srgb, var(--ib-color-primary) 26%, transparent); }
+  .tool-main:active { transform: scale(.98); }
+  .tool-main:disabled { opacity: .45; cursor: default; }
   .tool-main.on { background: var(--ib-color-primary); color: var(--ib-color-on-primary); }
-  .na { color: var(--ib-color-on-surface-variant); font-size: 13px; }
-  .tabs { position: absolute; top: 6px; left: 50%; max-width: 392px; transform: translateX(-50%); display: flex; align-items: stretch; gap: 3px; padding: 3px; border-radius: 20px; background: var(--ib-color-surface-container-highest); }
-  .tab { flex: 1 1 auto; min-width: 44px; max-width: 120px; height: 32px; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 12px; border: 0; border-radius: 16px; background: transparent; color: var(--ib-color-on-surface-variant); font-size: 12px; cursor: pointer; }
+  .tool-main.step { flex: 1; display: grid; place-items: center; padding: 6px 0; }
+  .tool-main.chip { text-align: center; }
+  select.tool-main { appearance: none; padding-right: 12px; }
+  .segmented { gap: 2px; padding: 3px; border-radius: 14px; background: color-mix(in srgb, var(--ib-color-surface-container-highest) 70%, transparent); }
+  .segmented .seg { text-align: center; padding: 4px 6px; font-size: 12px; background: transparent; }
+  .segmented .seg:hover { background: color-mix(in srgb, var(--ib-color-primary) 16%, transparent); }
+  .segmented .seg.on { background: var(--ib-color-primary); }
+  .tool-x, .tool-add { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 10px; background: transparent; color: var(--ib-color-on-surface-variant); font-size: 12px; cursor: pointer; padding: 6px 8px; transition: background-color 120ms, color 120ms; }
+  .tool-x:hover, .tool-add:hover { background: color-mix(in srgb, var(--ib-color-on-surface) 10%, transparent); color: var(--ib-color-on-surface); }
+  .tool-x.on { color: var(--ib-color-primary); }
+  .card-actions { margin-top: 10px; flex-wrap: wrap; }
+  .switch { position: relative; flex: none; width: 38px; height: 22px; padding: 0; border: 0; border-radius: 11px; background: var(--ib-color-surface-container-highest); cursor: pointer; transition: background-color 140ms; }
+  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--ib-color-on-surface-variant); transition: transform var(--ib-spring-spatial-default-ms, 200ms) var(--ib-spring-spatial-default, ease), background-color 140ms; }
+  .switch[aria-checked="true"] { background: var(--ib-color-primary); }
+  .switch[aria-checked="true"]::after { transform: translateX(16px); background: var(--ib-color-on-primary); }
+  .swatches { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+  .swatch { flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: var(--swatch); cursor: pointer; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ib-color-on-surface) 18%, transparent); transition: transform 120ms; }
+  .swatch.system { background: conic-gradient(var(--ib-color-primary) 0 50%, var(--ib-color-surface-container-highest) 0); }
+  .swatch:hover { transform: scale(1.1); }
+  .swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--ib-color-surface-container), 0 0 0 4px var(--ib-color-on-surface); }
+  input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+  input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 50%; }
+  input[type="color"] { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+
+  /* Pestañas de fuentes y flechas */
+  .tabs { position: absolute; top: 6px; left: 50%; max-width: 392px; transform: translateX(-50%); display: flex; align-items: stretch; gap: 3px; padding: 3px; border-radius: 22px; background: var(--ib-color-surface-container-highest); }
+  .tab { flex: 1 1 auto; min-width: 44px; max-width: 120px; height: 30px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 0; border-radius: 19px; background: transparent; color: var(--ib-color-on-surface-variant); font-size: 12px; font-weight: 500; cursor: pointer; transition: background-color 120ms, color 120ms; }
   .tab:hover { color: var(--ib-color-on-surface); background: color-mix(in srgb, var(--ib-color-primary) 14%, transparent); }
   .tab.on { background: var(--ib-color-primary); color: var(--ib-color-on-primary); }
-  .arrow { position: absolute; top: 96px; width: 30px; height: 56px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 15px; background: color-mix(in srgb, var(--ib-color-surface-container-highest) 80%, transparent); color: var(--ib-color-on-surface); font-size: 22px; line-height: 1; cursor: pointer; }
-  .arrow.prev { left: 6px; } .arrow.next { right: 6px; }
-  .body { flex: 1; min-width: 0; display: flex; align-items: center; gap: 16px; }
-  .arrow:hover { background: color-mix(in srgb, var(--ib-color-primary) 22%, transparent); }
   .tab > span { pointer-events: none; }
-  .tab-icon { width: 16px; display: inline-grid; place-items: center; font-size: 13px; line-height: 1; }
+  .tab-icon { display: inline-grid; place-items: center; }
   .tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; } }
+  .arrow { position: absolute; top: 96px; width: 28px; height: 52px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 14px; background: color-mix(in srgb, var(--ib-color-surface-container-highest) 80%, transparent); color: var(--ib-color-on-surface); cursor: pointer; transition: background-color 120ms; }
+  .arrow.prev { left: 6px; } .arrow.next { right: 6px; }
+  .arrow:hover { background: color-mix(in srgb, var(--ib-color-primary) 24%, transparent); }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; } .card { animation: none; } }
 </style>
