@@ -14,6 +14,7 @@ import uniffi.isla_core.AnimationConfig
 import uniffi.isla_core.AppearanceConfig
 import uniffi.isla_core.ColorSource
 import uniffi.isla_core.DayNightColor
+import uniffi.isla_core.SurfaceMode
 import uniffi.isla_core.TouchEffect
 
 /** Apariencia y animación efectivas (ya resueltas por perfil) más el modo día o noche. */
@@ -26,6 +27,19 @@ private fun UInt.argbColor() = Color(toInt())
 /** Color propio de día o de noche, o `fallback` (el del tema) si el origen es «Sistema». */
 fun DayNightColor.resolve(dark: Boolean, fallback: Color): Color =
     if (source == ColorSource.SYSTEM) fallback else (if (dark) nightArgb else dayArgb).argbColor()
+
+/** Color del fondo según el modo de superficie: opaco, semitransparente o sin fondo. */
+fun IslandLook?.surfaceColor(themeColor: Color): Color {
+    if (this == null) return themeColor
+    val base = appearance.background.resolve(dark, themeColor)
+    return when (appearance.surface.mode) {
+        SurfaceMode.SOLID -> base
+        SurfaceMode.TRANSLUCENT -> base.copy(alpha = base.alpha * appearance.surface.opacityPercent.toFloat() / 100f)
+        SurfaceMode.TRANSPARENT -> Color.Transparent
+    }
+}
+
+fun IslandLook?.isSolid() = this == null || appearance.surface.mode == SurfaceMode.SOLID
 
 /**
  * Sombra, luz suave (glow) y borde de la cápsula. `pressed` activa el efecto al tocar
@@ -63,7 +77,7 @@ fun Modifier.islandDecor(look: IslandLook?, shape: Shape, glowFallback: Color, p
             }
         }
     }
-    if (a.shadow.enabled && a.shadow.elevationDp > 0f) {
+    if (a.shadow.enabled && a.shadow.elevationDp > 0f && a.surface.mode != SurfaceMode.TRANSPARENT) {
         val c = a.shadow.colorArgb.argbColor()
         m = m.shadow(a.shadow.elevationDp.dp, shape, clip = false, ambientColor = c, spotColor = c)
     }

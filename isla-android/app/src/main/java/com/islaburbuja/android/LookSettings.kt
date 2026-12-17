@@ -22,7 +22,9 @@ import uniffi.isla_core.BounceLevel
 import uniffi.isla_core.ColorSource
 import uniffi.isla_core.ExpansionStyle
 import uniffi.isla_core.IslandConfig
+import uniffi.isla_core.SurfaceMode
 import uniffi.isla_core.TouchEffect
+import kotlin.math.roundToInt
 
 private val PALETTE = listOf(0xFF000000, 0xFF1D1B20, 0xFF3B2A5C, 0xFF0B3D2E, 0xFF3D1A24, 0xFFFFFFFF, 0xFFE8DEF8)
 
@@ -30,69 +32,56 @@ private val PALETTE = listOf(0xFF000000, 0xFF1D1B20, 0xFF3B2A5C, 0xFF0B3D2E, 0xF
 @Composable
 fun LookSettings(config: IslandConfig, onChange: (IslandConfig) -> Unit) {
     val a = config.appearance
-    val anim = config.animation
     fun look(f: (AppearanceConfig) -> AppearanceConfig) = onChange(config.copy(appearance = f(a)))
-    fun toggle(on: Boolean) = if (on) "sí" else "no"
+    fun anim(f: (uniffi.isla_core.AnimationConfig) -> uniffi.isla_core.AnimationConfig) = onChange(config.copy(animation = f(config.animation)))
+    val day = a.background.dayArgb.toLong() or 0xFF000000L
+    val night = a.background.nightArgb.toLong() or 0xFF000000L
+    val colors = PALETTE.map { it.toLong().let { c -> "#%06X".format(c and 0xFFFFFF) to c } }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Apariencia de la cápsula", style = MaterialTheme.typography.titleMedium)
-        Text("Fondo")
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { look { it.copy(background = it.background.copy(source = ColorSource.SYSTEM)) } }) { Text("Del tema (Monet)") }
-            OutlinedButton(onClick = { look { it.copy(background = it.background.copy(source = ColorSource.CUSTOM)) } }) { Text("Propio") }
-        }
-        if (a.background.source == ColorSource.CUSTOM) {
-            Text("Color de día")
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PALETTE.forEach { argb -> Button(onClick = { look { it.copy(background = it.background.copy(dayArgb = argb.toUInt())) } }, colors = ButtonDefaults.buttonColors(containerColor = Color(argb.toInt()))) { Text("●") } }
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        SettingsGroup("Superficie") {
+            SegmentedChoice(
+                listOf(SurfaceMode.SOLID to "Opaco", SurfaceMode.TRANSLUCENT to "Translúcido", SurfaceMode.TRANSPARENT to "Transparente"),
+                a.surface.mode,
+            ) { m -> look { it.copy(surface = it.surface.copy(mode = m)) } }
+            if (a.surface.mode == SurfaceMode.TRANSLUCENT) {
+                Text("Opacidad del fondo: ${a.surface.opacityPercent} %")
+                Slider(value = a.surface.opacityPercent.toFloat(), onValueChange = { v -> look { it.copy(surface = it.surface.copy(opacityPercent = ((v / 5f).roundToInt() * 5).toUInt())) } }, valueRange = 20f..95f)
             }
-            Text("Color de noche")
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PALETTE.forEach { argb -> Button(onClick = { look { it.copy(background = it.background.copy(nightArgb = argb.toUInt())) } }, colors = ButtonDefaults.buttonColors(containerColor = Color(argb.toInt()))) { Text("●") } }
-            }
-            val alpha = (a.background.dayArgb shr 24).toInt().toFloat()
-            Text("Opacidad: ${(alpha / 255f * 100).toInt()} %")
-            Slider(value = alpha / 255f, onValueChange = { v ->
-                val al = (v * 255f).toInt().toUInt()
-                look { it.copy(background = it.background.copy(dayArgb = (it.background.dayArgb and 0x00FFFFFFu) or (al shl 24), nightArgb = (it.background.nightArgb and 0x00FFFFFFu) or (al shl 24))) }
-            }, valueRange = 0.3f..1f)
-        }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { look { it.copy(border = it.border.copy(enabled = !it.border.enabled)) } }) { Text("Borde: ${toggle(a.border.enabled)}") }
-            OutlinedButton(onClick = { look { it.copy(shadow = it.shadow.copy(enabled = !it.shadow.enabled)) } }) { Text("Sombra: ${toggle(a.shadow.enabled)}") }
-            OutlinedButton(onClick = { look { it.copy(glow = it.glow.copy(enabled = !it.glow.enabled)) } }) { Text("Glow: ${toggle(a.glow.enabled)}") }
-            OutlinedButton(onClick = { look { it.copy(cutoutGradient = it.cutoutGradient.copy(enabled = !it.cutoutGradient.enabled)) } }) { Text("Degradado: ${toggle(a.cutoutGradient.enabled)}") }
-        }
-        if (a.glow.enabled) {
-            Text("Intensidad del glow: ${a.glow.intensityPercent} %")
-            Slider(value = a.glow.intensityPercent.toFloat(), onValueChange = { v -> look { it.copy(glow = it.glow.copy(intensityPercent = v.toInt().toUInt())) } }, valueRange = 0f..100f)
-        }
-        Text("Efecto al tocar")
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TouchEffect.values().forEach { e ->
-                OutlinedButton(onClick = { look { it.copy(touchEffect = e) } }) { Text((if (a.touchEffect == e) "● " else "") + e.label()) }
+            if (a.surface.mode == SurfaceMode.TRANSPARENT) {
+                Text("Sin fondo: solo se ve el contenido, con una sombra suave en el texto para que se lea.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-
-        Text("Animaciones", style = MaterialTheme.typography.titleMedium)
-        fun anim(f: (uniffi.isla_core.AnimationConfig) -> uniffi.isla_core.AnimationConfig) = onChange(config.copy(animation = f(anim)))
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ExpansionStyle.values().forEach { s ->
-                OutlinedButton(onClick = { anim { it.copy(expansion = s) } }) { Text((if (config.animation.expansion == s) "● " else "") + (if (s == ExpansionStyle.FRUIT) "Como una fruta" else "Como un robot")) }
+        SettingsGroup("Color del fondo") {
+            SegmentedChoice(listOf(ColorSource.SYSTEM to "Del tema", ColorSource.CUSTOM to "Propio"), a.background.source) { src -> look { it.copy(background = it.background.copy(source = src)) } }
+            if (a.background.source == ColorSource.CUSTOM) {
+                Text("De día")
+                SwatchRow(colors, day) { argb -> look { it.copy(background = it.background.copy(dayArgb = argb.toUInt())) } }
+                Text("De noche")
+                SwatchRow(colors, night) { argb -> look { it.copy(background = it.background.copy(nightArgb = argb.toUInt())) } }
             }
         }
-        Text("Rebote")
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BounceLevel.values().forEach { b ->
-                OutlinedButton(onClick = { anim { it.copy(bounce = b) } }) { Text((if (config.animation.bounce == b) "● " else "") + b.label()) }
+        SettingsGroup("Contorno") {
+            ToggleRow("Borde", a.border.enabled) { v -> look { it.copy(border = it.border.copy(enabled = v)) } }
+            ToggleRow("Sombra", a.shadow.enabled) { v -> look { it.copy(shadow = it.shadow.copy(enabled = v)) } }
+            ToggleRow("Brillo (glow)", a.glow.enabled) { v -> look { it.copy(glow = it.glow.copy(enabled = v)) } }
+            if (a.glow.enabled) {
+                Text("Intensidad del brillo: ${a.glow.intensityPercent} %")
+                Slider(value = a.glow.intensityPercent.toFloat(), onValueChange = { v -> look { it.copy(glow = it.glow.copy(intensityPercent = v.toInt().toUInt())) } }, valueRange = 0f..100f)
             }
+            ToggleRow("Degradado sobre la cámara", a.cutoutGradient.enabled) { v -> look { it.copy(cutoutGradient = it.cutoutGradient.copy(enabled = v)) } }
         }
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            OutlinedButton(onClick = { anim { it.copy(durationPercent = (it.durationPercent.toInt() - 10).coerceAtLeast(25).toUInt()) } }) { Text("−") }
-            Text("Duración ${config.animation.durationPercent} %", Modifier.weight(1f).padding(horizontal = 12.dp))
-            OutlinedButton(onClick = { anim { it.copy(durationPercent = (it.durationPercent.toInt() + 10).coerceAtMost(300).toUInt()) } }) { Text("+") }
+        SettingsGroup("Al tocar") {
+            SegmentedChoice(TouchEffect.values().map { it to it.label() }, a.touchEffect) { e -> look { it.copy(touchEffect = e) } }
         }
-        OutlinedButton(onClick = { anim { it.copy(reduce = !it.reduce) } }, Modifier.fillMaxWidth()) { Text("Disminuir animaciones: ${toggle(config.animation.reduce)}") }
+        SettingsGroup("Animaciones") {
+            SegmentedChoice(listOf(ExpansionStyle.FRUIT to "Como una fruta", ExpansionStyle.ROBOT to "Como un robot"), config.animation.expansion) { s -> anim { it.copy(expansion = s) } }
+            Text("Rebote")
+            SegmentedChoice(BounceLevel.values().map { it to it.label() }, config.animation.bounce) { b -> anim { it.copy(bounce = b) } }
+            Text("Duración: ${config.animation.durationPercent} %")
+            Slider(value = config.animation.durationPercent.toFloat(), onValueChange = { v -> anim { it.copy(durationPercent = ((v / 5f).roundToInt() * 5).toUInt()) } }, valueRange = 25f..300f)
+            ToggleRow("Disminuir animaciones", config.animation.reduce) { v -> anim { it.copy(reduce = v) } }
+        }
     }
 }
 
