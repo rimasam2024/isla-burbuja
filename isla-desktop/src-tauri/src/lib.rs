@@ -846,6 +846,9 @@ fn place_window(window: &WebviewWindow, config: &IslandConfig) -> tauri::Result<
     let scale = monitor.scale_factor();
     let size = window.outer_size()?;
     let width = f64::from(size.width) / window.scale_factor()?;
+    // En Linux una ventana sin mapear mide 0: se usa el ancho de `tauri.conf.json`.
+    #[cfg(target_os = "linux")]
+    let width = if width > 1.0 { width } else { 420.0 };
     let x = f64::from(monitor.position().x) / scale
         + (f64::from(monitor.size().width) / scale - width) / 2.0
         + offset_x;
@@ -853,8 +856,6 @@ fn place_window(window: &WebviewWindow, config: &IslandConfig) -> tauri::Result<
     // En una superficie layer-shell la posición se da por márgenes dentro del monitor.
     #[cfg(target_os = "linux")]
     if platform::linux::window::active() {
-        // Una superficie sin mapear mide 0: se usa el ancho de la ventana de `tauri.conf.json`.
-        let width = if width > 1.0 { width } else { 420.0 };
         let local_x = (f64::from(monitor.size().width) / scale - width) / 2.0 + offset_x;
         platform::linux::window::place(window, local_x, offset_y);
         return Ok(());
