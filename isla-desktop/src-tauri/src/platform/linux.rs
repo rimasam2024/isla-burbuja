@@ -2,11 +2,18 @@
 
 mod battery;
 pub mod media;
+mod usb;
 
 use std::thread;
 use tauri::AppHandle;
 
 pub fn start(app: AppHandle) {
+    // El socket de uevents bloquea el hilo en `recv`, así que va aparte del bucle de D-Bus.
+    let usb_app = app.clone();
+    thread::Builder::new()
+        .name("isla-linux-usb".into())
+        .spawn(move || usb::run(&usb_app))
+        .expect("No se pudo iniciar el hilo USB de Linux");
     thread::Builder::new()
         .name("isla-linux-events".into())
         .spawn(move || {

@@ -30,17 +30,25 @@ jobs:
       - name: Tests
         run: cargo test -p isla-core
 
-  # Escritorio (Tauri 2): frontend npm y crate Rust en Windows y macOS.
+  # Escritorio (Tauri 2): frontend npm y crate Rust en Windows, macOS y Ubuntu.
   desktop:
     name: Desktop (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest, macos-latest, ubuntu-latest]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      # Dependencias del sistema de Tauri 2 en Debian/Ubuntu (WebKitGTK 4.1).
+      - name: Instalar dependencias de Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
 
       - name: Instalar Node 22 con caché de npm
         uses: actions/setup-node@v4
@@ -70,6 +78,11 @@ jobs:
 
       - name: Compilar el escritorio
         run: cargo build -p isla-desktop
+
+      # Los tests de la capa Linux (p. ej. el parseo de uevents USB) solo se compilan en Linux.
+      - name: Tests del escritorio
+        if: runner.os == 'Linux'
+        run: cargo test -p isla-desktop
 
   # Android: Rust con targets de Android + NDK + Gradle.
   android:
