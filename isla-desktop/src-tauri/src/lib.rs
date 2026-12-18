@@ -299,7 +299,9 @@ fn media_control(
 ) -> Result<(), String> {
     #[cfg(windows)]
     return platform::windows::media::control(&action, position_ms, app.as_deref());
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    return platform::linux::media::control(&action, position_ms, app.as_deref());
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = (action, position_ms, app);
         Err("Multimedia no disponible en esta plataforma todavía".into())
@@ -1007,6 +1009,8 @@ pub fn run() {
             }
             #[cfg(target_os = "macos")]
             platform::macos::start(app.handle().clone());
+            #[cfg(target_os = "linux")]
+            platform::linux::start(app.handle().clone());
             emit_theme(app.handle(), &config);
             comidas::start(app.handle());
             Ok(())
