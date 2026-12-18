@@ -1,7 +1,9 @@
 //! Fuentes nativas de Linux por D-Bus (zbus), basadas en señales y sin sondeo.
 
 mod battery;
+mod bluetooth;
 pub mod media;
+mod notifications;
 mod usb;
 pub mod window;
 
@@ -20,7 +22,12 @@ pub fn start(app: AppHandle) {
         .spawn(move || {
             // Cada fuente es independiente: si una falla (p. ej. sin UPower), las demás siguen.
             zbus::block_on(async {
-                futures_util::join!(battery::run(&app), media::run(&app));
+                futures_util::join!(
+                    battery::run(&app),
+                    bluetooth::run(&app),
+                    media::run(&app),
+                    notifications::run(&app)
+                );
             });
         })
         .expect("No se pudo iniciar el bucle de eventos de Linux");
