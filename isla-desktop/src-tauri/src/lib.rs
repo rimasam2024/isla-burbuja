@@ -327,7 +327,12 @@ fn get_levels() -> Levels {
         volume: platform::macos::controls::volume(),
         brightness: platform::macos::controls::brightness(),
     };
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    return Levels {
+        volume: platform::linux::controls::volume(),
+        brightness: platform::linux::controls::brightness(),
+    };
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     Levels {
         volume: None,
         brightness: None,
@@ -349,7 +354,13 @@ fn set_level(kind: String, value: f32) -> Result<(), String> {
         "brightness" => platform::macos::controls::set_brightness(value),
         _ => Err("Control desconocido".into()),
     };
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    return match kind.as_str() {
+        "volume" => platform::linux::controls::set_volume(value),
+        "brightness" => platform::linux::controls::set_brightness(value),
+        _ => Err("Control desconocido".into()),
+    };
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         let _ = (kind, value);
         Err("Controles no disponibles en esta plataforma todavía".into())

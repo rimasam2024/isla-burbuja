@@ -2,6 +2,7 @@
 
 mod battery;
 mod bluetooth;
+pub mod controls;
 pub mod media;
 mod notifications;
 mod usb;
