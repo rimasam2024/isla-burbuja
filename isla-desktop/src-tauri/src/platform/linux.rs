@@ -3,6 +3,7 @@
 mod battery;
 pub mod media;
 mod usb;
+pub mod window;
 
 use std::thread;
 use tauri::AppHandle;

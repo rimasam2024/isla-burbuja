@@ -1,4 +1,4 @@
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 mod clipboard;
 mod comidas;
 mod launcher;
@@ -807,7 +807,11 @@ fn target_monitor(
     window: &WebviewWindow,
     config: &IslandConfig,
 ) -> tauri::Result<Option<tauri::Monitor>> {
-    let primary = window.primary_monitor()?;
+    // Wayland no tiene monitor principal (`primary_monitor` devuelve `None`): se usa el primero.
+    let primary = match window.primary_monitor()? {
+        Some(monitor) => Some(monitor),
+        None => window.available_monitors()?.into_iter().next(),
+    };
     if config.desktop.monitor != isla_core::MonitorChoice::Named {
         return Ok(primary);
     }
@@ -846,6 +850,15 @@ fn place_window(window: &WebviewWindow, config: &IslandConfig) -> tauri::Result<
         + (f64::from(monitor.size().width) / scale - width) / 2.0
         + offset_x;
     let y = f64::from(monitor.position().y) / scale + offset_y;
+    // En una superficie layer-shell la posición se da por márgenes dentro del monitor.
+    #[cfg(target_os = "linux")]
+    if platform::linux::window::active() {
+        // Una superficie sin mapear mide 0: se usa el ancho de la ventana de `tauri.conf.json`.
+        let width = if width > 1.0 { width } else { 420.0 };
+        let local_x = (f64::from(monitor.size().width) / scale - width) / 2.0 + offset_x;
+        platform::linux::window::place(window, local_x, offset_y);
+        return Ok(());
+    }
     window.set_position(tauri::LogicalPosition::new(x, y))
 }
 
@@ -980,7 +993,15 @@ pub fn run() {
             start_theme_listener(app.handle().clone());
             let window = app.get_webview_window("island").expect("island window");
             place_window(&window, &config)?;
+            // En Linux la región de entrada la gestiona `platform::linux::window` (cápsula
+            // sensible al ratón); pedirla vacía aquí se procesa tarde y rompe la conversión
+            // a superficie layer-shell.
+            #[cfg(not(target_os = "linux"))]
             window.set_ignore_cursor_events(true)?;
+            #[cfg(target_os = "linux")]
+            if platform::linux::window::setup(app.handle(), &window) {
+                place_window(&window, &config)?;
+            }
             #[cfg(windows)]
             {
                 platform::windows::hover::start(app.handle().clone(), window.clone());

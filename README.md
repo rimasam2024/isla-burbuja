@@ -48,7 +48,7 @@ Detalle y criterios de aceptación en el [Roadmap](docs/ROADMAP.md#fase-2b--pers
 | Carpeta | Contenido |
 |---|---|
 | `isla-core` | Núcleo en Rust: protocolo de eventos, motor de la isla, configuración, temas y cliente de Comidas. UniFFI genera los enlaces de Kotlin y Swift. |
-| `isla-desktop` | Tauri 2 + Svelte 5. Capa nativa con `windows-rs` (Windows), FFI/`objc2` (macOS) y `zbus`/netlink (Linux: batería, multimedia y USB escritos, sin probar en Linux real; `gtk-layer-shell` pendiente). |
+| `isla-desktop` | Tauri 2 + Svelte 5. Capa nativa con `windows-rs` (Windows), FFI/`objc2` (macOS) y `zbus`/netlink (Linux: batería, multimedia, USB y ventana `layer-shell`; ver estado en «Linux»). |
 | `isla-android` | Kotlin + Jetpack Compose + Material 3 Expressive. |
 | `docs` | [Roadmap técnico](docs/ROADMAP.md) y guías. |
 
@@ -98,7 +98,7 @@ Comprobaciones que ejecuta la CI: `cargo fmt`, `cargo clippy -- -D warnings`, `c
 - **Android:** servicio de accesibilidad (para dibujar la isla), acceso a notificaciones, permiso para modificar ajustes del sistema (brillo), cámara (QR) y contactos (opcional).
 - **Windows:** las notificaciones de otras aplicaciones exigen identidad de paquete; ver [docs/notificaciones-windows.md](docs/notificaciones-windows.md).
 - **macOS:** no hay API pública para leer notificaciones ajenas; la multimedia depende de adaptadores por las restricciones de macOS 15.4.
-- **Linux (en curso):** batería (UPower), multimedia (MPRIS) y USB (uevents del kernel), comprobados solo de tipos, sin ejecutar en Linux. Lo demás sigue planificado: en Wayland la isla necesita `wlr-layer-shell` (Hyprland, Sway, KDE); GNOME no lo admite y usará XWayland. Notificaciones ajenas y atajos globales dependen del compositor y del sandbox.
+- **Linux (en curso):** batería (UPower), multimedia (MPRIS), USB (uevents del kernel) y ventana `layer-shell` (se carga `libgtk-layer-shell` en ejecución; sin ella o en GNOME es una ventana normal). Compilado, con clippy y tests en Ubuntu 24.04 (Docker); arrancado en sway sin pantalla, donde pide la superficie y se centra. Sin verificar: ratón y región de entrada, render, GNOME y X11 reales, UPower y MPRIS. Lo demás sigue planificado: en Wayland la isla necesita `wlr-layer-shell` (Hyprland, Sway, KDE); GNOME no lo admite y usará XWayland. Notificaciones ajenas y atajos globales dependen del compositor y del sandbox.
 
 ## Estado
 
