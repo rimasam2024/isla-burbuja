@@ -96,6 +96,8 @@ class IslandNotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        // Las copias de Live Updates son de Isla: sin esto aparecerían duplicadas en la isla.
+        if (sbn.packageName == packageName) return
         val n = sbn.notification
         val extras = n.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
@@ -116,6 +118,7 @@ class IslandNotificationListener : NotificationListenerService() {
                 runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString() }.getOrDefault(sbn.packageName)
             }
             emit("progress", "id" to sbn.key, "title" to label, "fraction" to progress.toFloat() / max, "done" to (progress >= max))
+            publishLiveUpdate(sbn, label, body, progress, max)
         } else {
             val reply = n.actions.orEmpty().firstNotNullOfOrNull { action ->
                 val input = action.remoteInputs.orEmpty().firstOrNull { it.allowFreeFormInput }
@@ -127,7 +130,16 @@ class IslandNotificationListener : NotificationListenerService() {
         }
     }
 
+    /** Publica la copia como Live Update (o la retira al terminar). La original no se toca. */
+    private fun publishLiveUpdate(sbn: StatusBarNotification, label: String, body: String, progress: Int, max: Int) {
+        if (!LiveUpdatePrefs.isEnabled(this) || !LiveUpdatePublisher.isAvailable(this)) return
+        val spec = liveUpdateSpec(sbn.key, sbn.packageName, packageName, label, body, progress, max) ?: return
+        if (progress >= max) LiveUpdatePublisher.cancel(this, spec.notificationId)
+        else LiveUpdatePublisher.publish(this, spec, sbn.notification.contentIntent)
+    }
+
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        if (sbn.packageName != packageName) LiveUpdatePublisher.cancel(this, sbn.key.hashCode())
         if (sbn.notification.category == CATEGORY_CALL) emit("call", "id" to sbn.key, "title" to sbn.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(), "state" to "ENDED")
         emit("dismiss", "id" to sbn.key)
         replyActions.remove(sbn.key)
