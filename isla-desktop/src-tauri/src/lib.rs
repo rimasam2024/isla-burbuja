@@ -374,7 +374,13 @@ fn get_app_volumes() -> Vec<platform::windows::volume::AppVolume> {
     platform::windows::volume::list_apps()
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+#[tauri::command]
+fn get_app_volumes() -> Vec<platform::linux::controls::AppVolume> {
+    platform::linux::controls::app_volumes()
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 #[tauri::command]
 fn get_app_volumes() -> Vec<String> {
     Vec::new()
@@ -385,7 +391,9 @@ fn get_app_volumes() -> Vec<String> {
 fn set_app_volume(name: String, value: f32) -> Result<(), String> {
     #[cfg(windows)]
     return platform::windows::volume::set_app(&name, value);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    return platform::linux::controls::set_app_volume(&name, value);
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = (name, value);
         Err("Volumen por aplicación no disponible en esta plataforma todavía".into())

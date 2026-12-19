@@ -12,6 +12,8 @@ use std::thread;
 use tauri::AppHandle;
 
 pub fn start(app: AppHandle) {
+    // Detecta en segundo plano los monitores con DDC/CI para que el brillo esté listo.
+    controls::prepare();
     // El socket de uevents bloquea el hilo en `recv`, así que va aparte del bucle de D-Bus.
     let usb_app = app.clone();
     thread::Builder::new()
