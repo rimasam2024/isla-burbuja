@@ -22,6 +22,7 @@ Isla dinámica propia para **Android, Windows, macOS y Linux** (iOS en la Fase 8
 **Utilidades (Fase 3)**
 - Escritorio: volumen, brillo y volumen por aplicación; lanzador de programas y scripts; historial del portapapeles; atajos globales configurables; exportar e importar la configuración.
 - Android: brillo, volumen, linterna con intensidad, lanzador con contactos, lector y generador de QR, gestos configurables.
+- Android 16+: **Live Updates**. El progreso de otras apps (viajes, pedidos, descargas) se copia como notificación propia con `ProgressStyle` para que Android la promocione (chip en la barra de estado y pantalla de bloqueo); la original no se toca. Se activa y prueba en Ajustes → Live Updates.
 
 ## Pendiente de implementar (Fase 2b)
 
@@ -109,13 +110,14 @@ Comprobaciones que ejecuta la CI: `cargo fmt`, `cargo clippy -- -D warnings`, `c
 | 2 | Multimedia, notificaciones y eventos | Hecha en Windows y Android; macOS sin verificar |
 | 3 | Controles, gestos, atajos y utilidades | Hecha; macOS sin compilar en un Mac |
 | 4 | Módulo Comidas | Hecha en escritorio y Android (compila); sin probar con cuenta real ni en móvil |
+| Live Updates (Android) | Progreso de otras apps como Live Update (backlog de la Fase 2/3) | Compila y la pantalla de ajustes funciona en un emulador Android 16.0; la promoción real, sin verificar |
 | 2b | Personalización total, catálogo completo de eventos y Linux | En curso: esquema, perfiles, apariencia y animaciones hechos (sin probar en dispositivo) |
 | 5 | — | Descartada |
 | 6 | Sincronización Android ↔ PC | Pendiente |
 | 7 | Optimización y distribución | Pendiente |
 | 8 | iOS | Pendiente |
 
-Sin verificar en ejecución real: rediseño, temas y retoque de multimedia y Ajustes del escritorio en la ventana real de Tauri, en tema claro y con colores propios; flujo de Comidas con cuenta real, latencia de Realtime (<2 s), código por correo y la app de Android en un móvil; sliders de escritorio (<50 ms), volumen por aplicación y brillo DDC en Linux con hardware real, todo lo de macOS y la importación en PC de una configuración exportada desde Android.
+Sin verificar en ejecución real: Live Updates (el emulador Android 16.0 no incluye la promoción, hace falta Android 16 QPR2 o posterior; tampoco se probó con una app real que publique progreso ni en Nothing, CMF o HyperOS); rediseño, temas y retoque de multimedia y Ajustes del escritorio en la ventana real de Tauri, en tema claro y con colores propios; flujo de Comidas con cuenta real, latencia de Realtime (<2 s), código por correo y la app de Android en un móvil; sliders de escritorio (<50 ms), volumen por aplicación y brillo DDC en Linux con hardware real, todo lo de macOS y la importación en PC de una configuración exportada desde Android.
 
 ## Versiones
 

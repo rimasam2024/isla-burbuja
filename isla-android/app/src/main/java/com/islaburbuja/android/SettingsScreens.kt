@@ -35,6 +35,7 @@ val SETTINGS_SECTIONS = listOf(
     Triple("gestures", "Gestos", "Qué hace cada toque y deslizamiento"),
     Triple("visibility", "Dónde se muestra", "Pantalla de bloqueo y apps donde se oculta"),
     Triple("haptics", "Vibración", "Intensidad y momentos"),
+    Triple("liveupdates", "Live Updates", "Progreso de otras apps en Android 16+"),
     Triple("tools", "Herramientas y copia", "Controles, comidas, exportar e importar"),
     Triple("permissions", "Permisos", "Accesibilidad, notificaciones y superposición"),
     Triple("demo", "Probar la isla", "Lanza avisos de ejemplo"),
