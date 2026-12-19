@@ -119,6 +119,7 @@ class MainActivity : ComponentActivity() {
                             "gestures" -> GesturesScreen(config) { config = it }
                             "visibility" -> VisibilitySettings(config) { config = it }
                             "haptics" -> HapticsSettings(config) { config = it }
+                            "liveupdates" -> LiveUpdatesSettings()
                             "tools" -> ToolsScreen(config)
                             "permissions" -> PermissionsScreen()
                             "demo" -> {
