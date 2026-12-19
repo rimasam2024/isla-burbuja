@@ -4,6 +4,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+### Fase 2b — Linux (capa nativa)
+
+- Linux: capa nativa sin sondeos. Batería (UPower), multimedia (MPRIS), USB (uevents del kernel por netlink), Bluetooth (BlueZ), notificaciones ajenas (monitor de D-Bus), volumen (`pactl` o `wpctl`) y brillo de la pantalla integrada (`/sys/class/backlight` por logind o sysfs, nunca por debajo del mínimo). La ventana de la isla es una superficie `layer-shell` (se carga `libgtk-layer-shell` en ejecución; sin ella o en GNOME es una ventana normal) con hover y región de entrada por eventos de GTK. Empaquetado `appimage` y `deb` (`tauri.linux.conf.json`) y trabajo de CI en Ubuntu con tests del escritorio.
+- Linux: volumen por aplicación (`pactl list sink-inputs`, también con `pipewire-pulse`): las corrientes se agrupan por nombre de aplicación y el slider cambia todas las de esa app; mismo contrato que en Windows (`get_app_volumes`/`set_app_volume`). Probado contra PulseAudio real.
+- Linux: brillo de monitores externos por DDC/CI con `ddcutil` (si está instalado y hay acceso a `/dev/i2c-*`). La detección corre en segundo plano al arrancar y se renueva como mucho una vez por minuto al abrir los controles; las escrituras se juntan (solo se envía el último valor). El mismo slider regula la pantalla integrada y todos los monitores externos; sin pantalla integrada muestra el nivel del primer monitor DDC. Probado con un `ddcutil` simulado, no con un monitor real.
+- Se formatea `isla-core/tests/look.rs` con rustfmt (fallaba la comprobación de formato del CI).
+
 ## [0.1.3] — Windows y Android
 
 Modos de superficie (opaco, translúcido y transparente) en escritorio y Android, y temas de color en Android.

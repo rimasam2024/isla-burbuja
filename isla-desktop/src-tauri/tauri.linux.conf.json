@@ -1,0 +1,11 @@
+{
+  "bundle": {
+    "targets": ["appimage", "deb"],
+    "shortDescription": "Isla dinámica para Linux",
+    "linux": {
+      "deb": {
+        "section": "utils"
+      }
+    }
+  }
+}
