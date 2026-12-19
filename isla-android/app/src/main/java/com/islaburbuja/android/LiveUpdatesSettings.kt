@@ -77,7 +77,7 @@ fun LiveUpdatesSettings() {
         )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Publicar Live Updates", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            Switch(checked = enabled, onCheckedChange = { enabled = it; LiveUpdatePrefs.setEnabled(context, it) })
+            Switch(checked = enabled, onCheckedChange = { enabled = it; LiveUpdatePrefs.setEnabled(context, it); if (!it) LiveUpdatePublisher.cancelAll(context) })
         }
         Text(problem ?: "Disponible en este dispositivo.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

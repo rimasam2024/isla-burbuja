@@ -35,6 +35,13 @@ object LiveUpdatePublisher {
         context.getSystemService(NotificationManager::class.java).cancel(notificationId)
     }
 
+    /** Retira todas las copias activas (al apagar el interruptor). */
+    fun cancelAll(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) return
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.activeNotifications.filter { it.notification.channelId == CHANNEL_ID }.forEach { manager.cancel(it.id) }
+    }
+
     @RequiresApi(Build.VERSION_CODES.BAKLAVA)
     private fun canPost(context: Context): Boolean {
         val granted = context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED

@@ -26,3 +26,13 @@ fun liveUpdateSpec(
     if (sourcePackage == ownPackage || max <= 0 || progress < 0 || title.isBlank()) return null
     return LiveUpdateSpec(key.hashCode(), title, body, progress.coerceAtMost(max), max)
 }
+
+enum class LiveUpdateAction { PUBLISH, CANCEL }
+
+/**
+ * Qué hacer con la copia ante un progreso. Solo se publica con el interruptor activo, la promoción disponible
+ * y un avance a medias; en cualquier otro caso se retira la copia (si no, una copia `ongoing` que el usuario
+ * no puede deslizar se quedaría congelada).
+ */
+fun liveUpdateAction(enabled: Boolean, available: Boolean, progress: Int, max: Int): LiveUpdateAction =
+    if (enabled && available && max > 0 && progress in 0 until max) LiveUpdateAction.PUBLISH else LiveUpdateAction.CANCEL

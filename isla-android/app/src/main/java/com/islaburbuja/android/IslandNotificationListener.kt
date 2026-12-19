@@ -26,6 +26,8 @@ class IslandNotificationListener : NotificationListenerService() {
         override fun onMetadataChanged(metadata: MediaMetadata?) = emitMedia(controller)
         override fun onSessionDestroyed() = emit("dismiss", "id" to "media:${controller.packageName}")
     }
+    /** IDs de las copias de Live Update publicadas por este listener. */
+    private val liveIds = mutableSetOf<Int>()
     private val replyActions = mutableMapOf<String, Pair<PendingIntent, RemoteInput>>()
     companion object {
         const val ACTION_EVENT = "com.islaburbuja.android.ISLAND_EVENT"
@@ -112,7 +114,7 @@ class IslandNotificationListener : NotificationListenerService() {
         val max = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
         // Un progreso indeterminado (o sin máximo) no tiene porcentaje: se ignora en vez de enseñar «0 %».
         val determinate = progress >= 0 && max > 0 && !extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
-        if (progress >= 0 && !determinate) return
+        if (progress >= 0 && !determinate) { retireLiveUpdate(sbn); return }
         if (determinate) {
             val label = title.ifBlank { body }.ifBlank {
                 runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString() }.getOrDefault(sbn.packageName)
@@ -120,6 +122,7 @@ class IslandNotificationListener : NotificationListenerService() {
             emit("progress", "id" to sbn.key, "title" to label, "fraction" to progress.toFloat() / max, "done" to (progress >= max))
             publishLiveUpdate(sbn, label, body, progress, max)
         } else {
+            retireLiveUpdate(sbn)
             val reply = n.actions.orEmpty().firstNotNullOfOrNull { action ->
                 val input = action.remoteInputs.orEmpty().firstOrNull { it.allowFreeFormInput }
                 if (input != null && action.actionIntent != null) action.actionIntent to input else null
@@ -132,14 +135,22 @@ class IslandNotificationListener : NotificationListenerService() {
 
     /** Publica la copia como Live Update (o la retira al terminar). La original no se toca. */
     private fun publishLiveUpdate(sbn: StatusBarNotification, label: String, body: String, progress: Int, max: Int) {
-        if (!LiveUpdatePrefs.isEnabled(this) || !LiveUpdatePublisher.isAvailable(this)) return
-        val spec = liveUpdateSpec(sbn.key, sbn.packageName, packageName, label, body, progress, max) ?: return
-        if (progress >= max) LiveUpdatePublisher.cancel(this, spec.notificationId)
-        else LiveUpdatePublisher.publish(this, spec, sbn.notification.contentIntent)
+        val action = liveUpdateAction(LiveUpdatePrefs.isEnabled(this), LiveUpdatePublisher.isAvailable(this), progress, max)
+        val spec = liveUpdateSpec(sbn.key, sbn.packageName, packageName, label, body, progress, max)
+        if (action == LiveUpdateAction.PUBLISH && spec != null) {
+            LiveUpdatePublisher.publish(this, spec, sbn.notification.contentIntent)
+            liveIds.add(spec.notificationId)
+        } else retireLiveUpdate(sbn)
+    }
+
+    /** Retira la copia de `sbn` si este listener la publicó: la original ya no es un progreso a medias. */
+    private fun retireLiveUpdate(sbn: StatusBarNotification) {
+        val id = sbn.key.hashCode()
+        if (liveIds.remove(id)) LiveUpdatePublisher.cancel(this, id)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        if (sbn.packageName != packageName) LiveUpdatePublisher.cancel(this, sbn.key.hashCode())
+        if (sbn.packageName != packageName) { liveIds.remove(sbn.key.hashCode()); LiveUpdatePublisher.cancel(this, sbn.key.hashCode()) }
         if (sbn.notification.category == CATEGORY_CALL) emit("call", "id" to sbn.key, "title" to sbn.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(), "state" to "ENDED")
         emit("dismiss", "id" to sbn.key)
         replyActions.remove(sbn.key)

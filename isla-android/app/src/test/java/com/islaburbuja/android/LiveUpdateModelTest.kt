@@ -34,6 +34,21 @@ class LiveUpdateModelTest {
 
     @Test fun differentKeysGiveDifferentIds() = assertNotEquals(spec(key = "a")!!.notificationId, spec(key = "b")!!.notificationId)
 
+    @Test fun publishesMidProgressWhenEnabledAndAvailable() =
+        assertEquals(LiveUpdateAction.PUBLISH, liveUpdateAction(enabled = true, available = true, progress = 40, max = 100))
+
+    @Test fun cancelsWhenSwitchIsOff() =
+        assertEquals(LiveUpdateAction.CANCEL, liveUpdateAction(enabled = false, available = true, progress = 40, max = 100))
+
+    @Test fun cancelsWhenPromotionIsUnavailable() =
+        assertEquals(LiveUpdateAction.CANCEL, liveUpdateAction(enabled = true, available = false, progress = 40, max = 100))
+
+    @Test fun cancelsWhenProgressReachesMax() =
+        assertEquals(LiveUpdateAction.CANCEL, liveUpdateAction(enabled = true, available = true, progress = 100, max = 100))
+
+    @Test fun cancelsWhenMaxIsInvalid() =
+        assertEquals(LiveUpdateAction.CANCEL, liveUpdateAction(enabled = true, available = true, progress = 0, max = 0))
+
     @Test fun mapsFieldsForValidInput() {
         val s = spec()
         assertNotNull(s)
