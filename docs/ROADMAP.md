@@ -150,15 +150,6 @@ Decisión del propietario (2026-12-13): no se integra ningún módulo privado en
 - Las actualizaciones remotas de una Live Activity necesitan APNs, que exige cuenta de desarrollador de pago.
 - CA: la Live Activity de Comidas se actualiza por push.
 
-### Backlog — ideas por evaluar (revisión de repos de referencia, 2026-12-19)
-Sin fase asignada: se priorizan al planificar cada fase. Fuentes: boring.notch, Atoll, NotchDrop, livebridge, PixelPerch, BrimDeck, fly-island, CodeIsland, ping-island y zebar (todos con más de 1000 estrellas; sin revisar su código). Varios son GPL-3.0: solo se toman las ideas, nunca el código.
-- **Android (Fase 2/3):** convertir notificaciones de progreso (taxi, reparto, pedidos) en Live Updates de Android 16+; extraer códigos OTP con copia en un toque; filtro por app y presentación por app; diccionarios de análisis editables y actualizables; pruebas en Nothing, CMF y HyperOS (los fallos conocidos de livebridge).
-- **Agentes de IA (Fase 3):** estado de sesiones de Claude Code/Codex en la isla (en marcha, esperando, terminada), aprobar o denegar desde la isla mediante hooks, saltar al terminal exacto, anillos con cuotas restantes y reglas de silencio (horas, carpetas, pantalla bloqueada, ya estás mirando esa sesión).
-- **Utilidades (Fase 3):** bandeja de archivos con arrastrar y soltar y borrado automático, historial del portapapeles con búsqueda y favoritos, traducción rápida con atajo global, tareas con temporizador, monitor de CPU/GPU/red, baterías de periféricos y avisos meteorológicos.
-- **Multimedia (Fase 2):** letra sincronizada en la isla contraída y ecualizador.
-- **Comportamiento (Fase 7):** línea fina sobre ventanas maximizadas, ocultación total hasta apuntar (pantallas OLED), estilos contraídos (notch, cápsula, indicador), orden de módulos arrastrable, avisos a móvil (ntfy, Telegram) solo si estás ausente y reenvío de eventos por webhook.
-- **Extensibilidad (tras la Fase 3):** SDK de extensiones por JSON-RPC sobre `isla-core` (como Atoll) o paquetes de widgets HTML con proveedores de datos (como zebar), para terceros.
-
 ## 3. Riesgos y mitigaciones
 | Riesgo | Mitigación |
 |---|---|
