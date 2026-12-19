@@ -44,6 +44,16 @@ private fun blocker(context: Context): String? = when {
     else -> null
 }
 
+/**
+ * Abre los ajustes de promoción del sistema. Esa pantalla no existe en Android 16 «0» (llega con 16 QPR2),
+ * donde se abren los ajustes de notificaciones de la app.
+ */
+private fun openPromotionSettings(context: Context) {
+    fun open(action: String) = Intent(action).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(open(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)) }
+        .recoverCatching { context.startActivity(open(Settings.ACTION_APP_NOTIFICATION_SETTINGS)) }
+}
+
 /** Interruptor de Live Updates, estado del permiso y accesos para concederlo. */
 @Composable
 fun LiveUpdatesSettings() {
@@ -74,9 +84,7 @@ fun LiveUpdatesSettings() {
             OutlinedButton(onClick = { askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) }, Modifier.fillMaxWidth()) { Text("Permitir notificaciones") }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
-            OutlinedButton(onClick = {
-                context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }, Modifier.fillMaxWidth()) { Text("Abrir ajustes de promoción") }
+            OutlinedButton(onClick = { openPromotionSettings(context) }, Modifier.fillMaxWidth()) { Text("Abrir ajustes de promoción") }
         }
         Button(onClick = {
             LiveUpdatePublisher.publish(context, LiveUpdateSpec(TEST_NOTIFICATION_ID, "Prueba de Live Update", "Progreso de ejemplo", 40, 100), null)

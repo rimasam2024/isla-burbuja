@@ -4,6 +4,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+### Android — Live Updates
+
+- Android 16+: el progreso determinado de otras apps se copia como notificación propia con `Notification.ProgressStyle`, `ongoing` y petición de promoción, para que Android la muestre como Live Update. Conviven la original y la copia; la copia se actualiza con cada cambio y se retira al llegar al 100 % o cuando se descarta la original. No actúa en versiones anteriores, con el permiso de promoción denegado ni con el interruptor apagado; las notificaciones de Isla se ignoran para no duplicar la tarjeta.
+- Ajustes → Live Updates: interruptor (activado por defecto), estado del permiso, acceso a los ajustes de promoción (con respaldo a los ajustes de notificaciones de la app donde no existen) y botón de prueba.
+- `compileSdk` 36; permisos `POST_PROMOTED_NOTIFICATIONS` y `POST_NOTIFICATIONS`. La petición de promoción usa la clave literal `android.requestPromotedOngoing` porque la constante es de la API 36.1.
+- Verificado: 8 tests unitarios del modelo y la pantalla de ajustes en un emulador Android 16.0. **Sin verificar:** la promoción real (la imagen 16.0 no la incluye), una app real con progreso, y Nothing, CMF y HyperOS.
+
 ## [0.1.4] — Escritorio (Windows y Linux)
 
 - Escritorio: retoque visual de la tarjeta multimedia y de los paneles de Ajustes, sin cambiar la geometría (420×200) ni la lógica. Multimedia: ecualizador animado junto al nombre de la app (solo se anima mientras suena), carátula que se atenúa y encoge en pausa, barra de posición que se engrosa al pasar el ratón y entrada escalonada del contenido. Ajustes: atajos como teclas, botones − / + de ancho fijo, flechas de navegación hacia otros paneles, desplegables con chevron, desvanecido al desplazar listas largas y espaciado de las filas. Es el mismo frontend en Windows y Linux, así que ambos lo reciben. Compila (`svelte-check` y `vite build`); sin verificar en la ventana real de Tauri, en tema claro ni en Linux.
