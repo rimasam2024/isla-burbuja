@@ -4,6 +4,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+## [0.1.4] — Escritorio (Windows y Linux)
+
+- Escritorio: retoque visual de la tarjeta multimedia y de los paneles de Ajustes, sin cambiar la geometría (420×200) ni la lógica. Multimedia: ecualizador animado junto al nombre de la app (solo se anima mientras suena), carátula que se atenúa y encoge en pausa, barra de posición que se engrosa al pasar el ratón y entrada escalonada del contenido. Ajustes: atajos como teclas, botones − / + de ancho fijo, flechas de navegación hacia otros paneles, desplegables con chevron, desvanecido al desplazar listas largas y espaciado de las filas. Es el mismo frontend en Windows y Linux, así que ambos lo reciben. Compila (`svelte-check` y `vite build`); sin verificar en la ventana real de Tauri, en tema claro ni en Linux.
+
 ### Fase 2b — Linux (capa nativa)
 
 - Linux: capa nativa sin sondeos. Batería (UPower), multimedia (MPRIS), USB (uevents del kernel por netlink), Bluetooth (BlueZ), notificaciones ajenas (monitor de D-Bus), volumen (`pactl` o `wpctl`) y brillo de la pantalla integrada (`/sys/class/backlight` por logind o sysfs, nunca por debajo del mínimo). La ventana de la isla es una superficie `layer-shell` (se carga `libgtk-layer-shell` en ejecución; sin ella o en GNOME es una ventana normal) con hover y región de entrada por eventos de GTK. Empaquetado `appimage` y `deb` (`tauri.linux.conf.json`) y trabajo de CI en Ubuntu con tests del escritorio.

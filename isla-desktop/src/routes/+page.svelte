@@ -435,10 +435,10 @@
       {#key snapshot.current.id}
       <div class="body" in:fly={{ x: dir * 44, duration: 260, easing: cubicOut }}>
       {#if media}
-        <div class="art">{#if artwork}<img src={artwork} alt="" />{:else}<Icon name="note" size={34} />{/if}</div>
+        <div class="art" class:paused={!playing}>{#if artwork}<img src={artwork} alt="" />{:else}<Icon name="note" size={34} />{/if}</div>
         <div class="content">
           <div class="media-head">
-            <p class="source">{String(media.app ?? "Reproduciendo")}</p>
+            <p class="source"><span class="eq" class:on={playing} aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="source-name">{String(media.app ?? "Reproduciendo")}</span></p>
             {#if levels.volume !== null}
               <div class="vol-mini" role="presentation" onclick={(e) => e.stopPropagation()} onkeydown={() => {}}><Icon name={levels.volume === 0 ? "mute" : "volume"} size={15} />
                 <input type="range" min="0" max="1" step="0.01" aria-label="Volumen" value={levels.volume} style={`--p:${levels.volume * 100}%`} oninput={(e) => setLevel("volume", e.currentTarget.valueAsNumber)} /></div>
@@ -489,18 +489,18 @@
         <div class="content tool" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="presentation">
           {#each shortcutRows as [name, label]}
             <div class="tool-row"><span class="app-name">{label}</span>
-              <button class="tool-main" onclick={() => { capturing = name; toolMessage = ""; }} onkeydown={(e) => capturing === name && void captureShortcut(e, name)} onblur={() => { if (capturing === name) capturing = null; }}>{capturing === name ? "Pulsa el atajo… (Esc cancela)" : (cfg?.desktop.shortcuts[name] ?? "…")}</button></div>
+              <button class="tool-main keys" onclick={() => { capturing = name; toolMessage = ""; }} onkeydown={(e) => capturing === name && void captureShortcut(e, name)} onblur={() => { if (capturing === name) capturing = null; }}>{#if capturing === name}<span class="hint">Pulsa el atajo… (Esc cancela)</span>{:else}{#each (cfg?.desktop.shortcuts[name] ?? "…").split("+") as k}<kbd>{k}</kbd>{/each}{/if}</button></div>
           {/each}
           {#if monitors.length > 1}
             <div class="tool-row"><span class="app-name">Pantalla</span><button class="tool-main" title="Cambia la pantalla donde aparece la isla" onclick={cycleMonitor}>{monitorLabel}</button></div>
           {/if}
           <div class="tool-row"><span class="app-name">Posición {offset[0]}, {offset[1]}</span>
             <button class="tool-main step" aria-label="Mover a la izquierda" onclick={() => moveIsland(-4, 0)}><Icon name="left" size={14} /></button><button class="tool-main step" aria-label="Mover a la derecha" onclick={() => moveIsland(4, 0)}><Icon name="right" size={14} /></button><button class="tool-main step" aria-label="Mover arriba" onclick={() => moveIsland(0, -4)}><Icon name="up" size={14} /></button><button class="tool-main step" aria-label="Mover abajo" onclick={() => moveIsland(0, 4)}><Icon name="down" size={14} /></button></div>
-          <div class="tool-row"><button class="tool-main" onclick={() => invoke("open_panel", { id: "theme_setup", title: "Temas" })}>Temas y color de los botones…</button></div>
-          <div class="tool-row"><button class="tool-main" onclick={() => invoke("open_panel", { id: "look_setup", title: "Apariencia" })}>Apariencia y animaciones…</button></div>
-          <div class="tool-row"><button class="tool-main" onclick={() => invoke("open_panel", { id: "events_setup", title: "Eventos" })}>Eventos…</button></div>
-          <div class="tool-row"><button class="tool-main" onclick={() => invoke("open_panel", { id: "pinned_setup", title: "Siempre visible" })}>Siempre visible…</button></div>
-          <div class="tool-row"><button class="tool-main" onclick={() => invoke("open_panel", { id: "comidas_setup", title: "Comidas" })}>Comidas…</button></div>
+          <div class="tool-row"><button class="tool-main nav" onclick={() => invoke("open_panel", { id: "theme_setup", title: "Temas" })}>Temas y color de los botones…</button></div>
+          <div class="tool-row"><button class="tool-main nav" onclick={() => invoke("open_panel", { id: "look_setup", title: "Apariencia" })}>Apariencia y animaciones…</button></div>
+          <div class="tool-row"><button class="tool-main nav" onclick={() => invoke("open_panel", { id: "events_setup", title: "Eventos" })}>Eventos…</button></div>
+          <div class="tool-row"><button class="tool-main nav" onclick={() => invoke("open_panel", { id: "pinned_setup", title: "Siempre visible" })}>Siempre visible…</button></div>
+          <div class="tool-row"><button class="tool-main nav" onclick={() => invoke("open_panel", { id: "comidas_setup", title: "Comidas" })}>Comidas…</button></div>
           <div class="tool-row"><button class="tool-main" onclick={exportConfig}>Exportar configuración</button><button class="tool-main" onclick={importConfig}>Importar</button></div>
           {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
         </div>
@@ -550,8 +550,8 @@
             <div class="tool-row"><span class="app-name">Rebote</span>
               <button class="tool-main" onclick={() => saveLook((v) => v.animation.bounce = bounceLevels[(bounceLevels.indexOf(v.animation.bounce) + 1) % bounceLevels.length])}>{bounceLabels[look.animation.bounce]}</button></div>
             <div class="tool-row"><span class="app-name">Duración {look.animation.duration_percent}%</span>
-              <button class="tool-main" onclick={() => saveLook((v) => v.animation.duration_percent = Math.max(25, v.animation.duration_percent - 10))}>−</button>
-              <button class="tool-main" onclick={() => saveLook((v) => v.animation.duration_percent = Math.min(300, v.animation.duration_percent + 10))}>+</button></div>
+              <button class="tool-main mini" aria-label="Menos" onclick={() => saveLook((v) => v.animation.duration_percent = Math.max(25, v.animation.duration_percent - 10))}>−</button>
+              <button class="tool-main mini" aria-label="Más" onclick={() => saveLook((v) => v.animation.duration_percent = Math.min(300, v.animation.duration_percent + 10))}>+</button></div>
             <div class="tool-row"><span class="app-name wide">Disminuir animaciones</span><button class="switch" role="switch" aria-checked={look.animation.reduce} aria-label="Disminuir animaciones" onclick={() => saveLook((v) => v.animation.reduce = !v.animation.reduce)}></button></div>
           {/if}
           {#if toolMessage}<span class="na">{toolMessage}</span>{/if}
@@ -592,17 +592,17 @@
                 <div class="tool-row"><span class="app-name">Lado</span>
                   <button class="tool-main" onclick={() => saveEvent((v) => v.side = v.side === "left" ? "right" : "left")}>{ev.side === "left" ? "Izquierda" : "Derecha"}</button></div>
                 <div class="tool-row"><span class="app-name">Variante {ev.content.variant}</span>
-                  <button class="tool-main" onclick={() => saveEvent((v) => v.content.variant = Math.max(0, v.content.variant - 1))}>−</button>
-                  <button class="tool-main" onclick={() => saveEvent((v) => v.content.variant = Math.min(15, v.content.variant + 1))}>+</button></div>
+                  <button class="tool-main mini" aria-label="Menos" onclick={() => saveEvent((v) => v.content.variant = Math.max(0, v.content.variant - 1))}>−</button>
+                  <button class="tool-main mini" aria-label="Más" onclick={() => saveEvent((v) => v.content.variant = Math.min(15, v.content.variant + 1))}>+</button></div>
                 <div class="tool-row"><span class="app-name">Movimiento</span>
                   <select class="tool-main" aria-label="Movimiento" value={ev.content.animation} onchange={(e) => saveEvent((v) => v.content.animation = e.currentTarget.value)}>{#each contentAnims as [k, l]}<option value={k}>{l}</option>{/each}</select></div>
                 <div class="tool-row"><span class="app-name">Velocidad {ev.content.speed_percent}%</span>
-                  <button class="tool-main" onclick={() => saveEvent((v) => v.content.speed_percent = Math.max(25, v.content.speed_percent - 25))}>−</button>
-                  <button class="tool-main" onclick={() => saveEvent((v) => v.content.speed_percent = Math.min(300, v.content.speed_percent + 25))}>+</button></div>
+                  <button class="tool-main mini" aria-label="Menos" onclick={() => saveEvent((v) => v.content.speed_percent = Math.max(25, v.content.speed_percent - 25))}>−</button>
+                  <button class="tool-main mini" aria-label="Más" onclick={() => saveEvent((v) => v.content.speed_percent = Math.min(300, v.content.speed_percent + 25))}>+</button></div>
                 {#if ev.kind === "battery_low"}
                   <div class="tool-row"><span class="app-name">Aviso al {ev.threshold_percent ?? 5}%</span>
-                    <button class="tool-main" onclick={() => saveEvent((v) => v.threshold_percent = Math.max(1, (v.threshold_percent ?? 5) - 1))}>−</button>
-                    <button class="tool-main" onclick={() => saveEvent((v) => v.threshold_percent = Math.min(100, (v.threshold_percent ?? 5) + 1))}>+</button></div>
+                    <button class="tool-main mini" aria-label="Menos" onclick={() => saveEvent((v) => v.threshold_percent = Math.max(1, (v.threshold_percent ?? 5) - 1))}>−</button>
+                    <button class="tool-main mini" aria-label="Más" onclick={() => saveEvent((v) => v.threshold_percent = Math.min(100, (v.threshold_percent ?? 5) + 1))}>+</button></div>
                 {/if}
               {:else if evTab === 1}
                 <div class="tool-row"><span class="app-name">Estilo</span>
@@ -762,7 +762,19 @@
 
   /* Multimedia: la carátula lleva un halo del color del tema; es lo único que brilla */
   .art { position: relative; width: 96px; height: 96px; align-self: center; flex: 0 0 auto; display: grid; place-items: center; overflow: hidden; border-radius: 24px; color: var(--ib-color-on-primary-container); background: var(--ib-color-primary-container); box-shadow: 0 10px 26px -6px color-mix(in srgb, var(--ib-color-primary) 55%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--ib-color-on-surface) 10%, transparent); }
-  .art img { width: 100%; height: 100%; object-fit: cover; }
+  .art img { width: 100%; height: 100%; object-fit: cover; transition: transform 420ms cubic-bezier(.2, .8, .2, 1), filter 300ms; }
+  .art.paused img { transform: scale(.94); filter: saturate(.55) brightness(.85); }
+  .art.paused { box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--ib-color-primary) 30%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--ib-color-on-surface) 10%, transparent); }
+  .source { display: flex; align-items: center; gap: 7px; }
+  .source-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* Ecualizador: solo se anima mientras suena; en pausa queda quieto y bajo */
+  .eq { flex: none; display: inline-flex; align-items: flex-end; gap: 2px; width: 14px; height: 12px; }
+  .eq i { flex: 1; height: 12px; border-radius: 2px; background: currentColor; transform-origin: bottom; transform: scaleY(.25); }
+  .eq.on i { animation: eq 900ms ease-in-out infinite alternate; }
+  .eq.on i:nth-child(2) { animation-duration: 700ms; animation-delay: -300ms; }
+  .eq.on i:nth-child(3) { animation-duration: 1100ms; animation-delay: -600ms; }
+  .eq.on i:nth-child(4) { animation-duration: 800ms; animation-delay: -150ms; }
+  @keyframes eq { from { transform: scaleY(.25); } to { transform: scaleY(1); } }
   .media-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .vol-mini { display: flex; align-items: center; gap: 6px; flex: none; color: var(--ib-color-on-surface-variant); }
   .vol-mini input { width: 76px; }
@@ -771,7 +783,11 @@
   .timeline .time:first-child { text-align: right; }
   .seek { flex: 1; height: 16px; display: flex; align-items: center; cursor: pointer; background: linear-gradient(color-mix(in srgb, var(--ib-color-on-surface) 18%, transparent), color-mix(in srgb, var(--ib-color-on-surface) 18%, transparent)) center / 100% 5px no-repeat; border-radius: 5px; overflow: hidden; }
   .seek span { display: block; width: 100%; height: 5px; border-radius: 5px; transform-origin: left center; background: var(--ib-color-primary); }
+  .seek span { position: relative; transition: filter 120ms; }
   .seek:hover span { filter: brightness(1.15); }
+  .seek { transition: background-size 120ms; }
+  .seek:hover { background-size: 100% 7px; }
+  .seek:hover span { height: 7px; }
   .transport { display: flex; align-items: center; justify-content: center; gap: 14px; }
   .transport button { width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ib-color-on-surface); cursor: pointer; transition: background-color 120ms, transform 120ms; }
   .transport button:hover { background: color-mix(in srgb, var(--ib-color-on-surface) 12%, transparent); }
@@ -847,5 +863,30 @@
   .arrow { position: absolute; top: 96px; width: 28px; height: 52px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 14px; background: color-mix(in srgb, var(--ib-color-surface-container-highest) 80%, transparent); color: var(--ib-color-on-surface); cursor: pointer; transition: background-color 120ms; }
   .arrow.prev { left: 6px; } .arrow.next { right: 6px; }
   .arrow:hover { background: color-mix(in srgb, var(--ib-color-primary) 24%, transparent); }
-  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; } .card { animation: none; } }
+
+  /* Paneles de ajustes: pasos, atajos, navegación, desplegables y desvanecido al desplazar */
+  .tool-main.mini { flex: none; width: 32px; padding: 6px 0; text-align: center; font-weight: 600; }
+  .tool-main.nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .tool-main.nav::after { content: "›"; flex: none; font-size: 17px; line-height: 1; color: var(--ib-color-on-surface-variant); transition: transform 140ms; }
+  .tool-main.nav:hover::after { transform: translateX(3px); color: var(--ib-color-on-surface); }
+  .tool-main.keys { display: flex; align-items: center; gap: 4px; }
+  kbd { padding: 1px 6px; border-radius: 6px; background: color-mix(in srgb, var(--ib-color-on-surface) 12%, transparent); box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--ib-color-on-surface) 22%, transparent); font: 600 11px/1.5 inherit; font-family: inherit; text-transform: capitalize; }
+  .hint { color: var(--ib-color-primary); font-size: 12px; }
+  select.tool-main { padding-right: 28px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23999' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 11px center; }
+  select.tool-main option { background: var(--ib-color-surface-container-highest); color: var(--ib-color-on-surface); }
+  .segmented .seg.on { box-shadow: 0 2px 8px -2px color-mix(in srgb, var(--ib-color-primary) 60%, transparent); }
+  .tool-row:not(.segmented) > .app-name:first-child { width: 78px; }
+  .tool-row .na { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .tool, .sliders { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 10px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 10px), transparent); padding-bottom: 8px; }
+  details > summary { cursor: pointer; padding: 2px 0; }
+  details[open] > summary { margin-bottom: 6px; }
+  details input { margin-bottom: 6px; }
+  input[type="color"]:hover, .swatch:focus-visible { transform: scale(1.1); }
+
+  /* Entrada escalonada del contenido de la tarjeta */
+  .body > * { animation: rise 340ms cubic-bezier(.2, .8, .2, 1) backwards; }
+  .body > :nth-child(2) { animation-delay: 50ms; }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  .tool-main:focus-visible, .tab:focus-visible { outline-offset: 1px; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; } .card, .body > * { animation: none; } .eq.on i { animation: none; transform: scaleY(.66); } }
 </style>

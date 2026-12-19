@@ -115,7 +115,7 @@ Comprobaciones que ejecuta la CI: `cargo fmt`, `cargo clippy -- -D warnings`, `c
 | 7 | Optimización y distribución | Pendiente |
 | 8 | iOS | Pendiente |
 
-Sin verificar en ejecución real: rediseño y temas del escritorio en la ventana real de Tauri, en tema claro y con colores propios; flujo de Comidas con cuenta real, latencia de Realtime (<2 s), código por correo y la app de Android en un móvil; sliders de escritorio (<50 ms), volumen por aplicación y brillo DDC en Linux con hardware real, todo lo de macOS y la importación en PC de una configuración exportada desde Android.
+Sin verificar en ejecución real: rediseño, temas y retoque de multimedia y Ajustes del escritorio en la ventana real de Tauri, en tema claro y con colores propios; flujo de Comidas con cuenta real, latencia de Realtime (<2 s), código por correo y la app de Android en un móvil; sliders de escritorio (<50 ms), volumen por aplicación y brillo DDC en Linux con hardware real, todo lo de macOS y la importación en PC de una configuración exportada desde Android.
 
 ## Versiones
 
@@ -123,6 +123,7 @@ El historial detallado está en [CHANGELOG.md](CHANGELOG.md). Este README se act
 
 | Versión | Fase | Resumen |
 |---|---|---|
+| 0.1.4 (escritorio) | 2b | Retoque visual de la tarjeta multimedia (ecualizador, carátula en pausa) y de los paneles de Ajustes, en Windows y Linux |
 | 0.1.3 | 2b | Modos de superficie (opaco, translúcido, transparente) y temas de color en Android |
 | 0.1.2 (Windows) | 2b | Rediseño visual del escritorio, panel de temas y color de los botones y animación de despliegue corregida |
 | 0.1.0 (sin publicar) | 0 a 4 | Isla con multimedia y eventos, controles, lanzador, portapapeles, atajos, QR, gestos y módulo Comidas |
